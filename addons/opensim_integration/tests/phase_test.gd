@@ -223,6 +223,24 @@ func _test_app_shell() -> void:
 	_check(app_scene.is_category_visible(OpenSimScene.CATEGORY_MUSCLES),
 		"menu shows the category again")
 
+	# Toolbar labels must stay pure ASCII. The tri-state indicator started life
+	# as a Unicode circle appended to the text; those glyphs are in a desktop
+	# system font but not in the one Godot bundles into the web export, and
+	# the web build has no system fallback -- so every button rendered a tofu
+	# box. State is an icon now; assert no button smuggles a glyph back in.
+	var ascii_labels := true
+	var has_state_icon := true
+	for category in [OpenSimScene.CATEGORY_BODIES, OpenSimScene.CATEGORY_MUSCLES,
+			OpenSimScene.CATEGORY_MARKERS, OpenSimScene.CATEGORY_JOINTS]:
+		var menu: OSimCategoryMenu = app._category_menus[category]
+		for unit in menu.text.to_utf8_buffer():
+			if unit > 127:
+				ascii_labels = false
+		if menu.icon == null:
+			has_state_icon = false
+	_check(ascii_labels, "category labels are plain ASCII, renderable on web")
+	_check(has_state_icon, "category state is shown by a generated icon")
+
 	# Natural sort: muscle2 must come before muscle10, not after it.
 	_check(OSimCategoryMenu._natural_less("muscle2", "muscle10"),
 		"dropdown sorts numbered items naturally")
@@ -475,6 +493,82 @@ func _test_app_shell() -> void:
 	_check(cam.size > 0.0, "orthographic size is fitted to the model")
 	app.set_orthographic(false)
 	_check(cam.projection == Camera3D.PROJECTION_PERSPECTIVE, "orthographic toggles off")
+
+	print("
+== camera follow ==")
+	var follow: OptionButton = app.get_node("%FollowPicker")
+	_check(follow.item_count == ModelManager.get_body_names().size() + 1,
+		"follow list is None plus every body")
+	_check(follow.get_item_text(0) == "None", "first follow entry is None")
+
+	# Engaging follow must not move the camera: it anchors on where the body is
+	# now and only tracks movement from that point, so the user's framing keeps.
+	# The LAST body, not the first moving one: a child body's origin normally
+	# sits at its own joint centre, so r_humerus does not translate when the
+	# shoulder rotates and tracking it would look like follow was broken.
+	# The forearm's origin is at the elbow, which the shoulder does move.
+	var body_list := ModelManager.get_body_names()
+	var tracked: String = body_list[body_list.size() - 1]
+	var follow_index := 0
+	for i in follow.item_count:
+		if follow.get_item_text(i) == tracked:
+			follow_index = i
+	# Explicit type: camera_pivot comes from the attached script, so it cannot
+	# be inferred through a Camera3D-typed reference.
+	var pivot_before: Vector3 = cam.camera_pivot
+	app._on_follow_selected(follow_index)
+	app._update_follow()
+	_check(cam.camera_pivot.is_equal_approx(pivot_before),
+		"engaging follow does not jump the view")
+
+	# Move the model; the pivot should shift by however far the body travelled.
+	var body_before: Vector3 = app_scene.get_body_node(tracked).global_position
+	var follow_coord: String = ModelManager.get_coordinate_names()[0]
+	var follow_info := ModelManager.get_coordinate_info(follow_coord)
+	ModelManager.set_coordinate_value(follow_coord,
+		follow_info["value"] + (follow_info["max"] - follow_info["value"]) * 0.6)
+	app_scene.refresh_from_model()
+	app._update_follow()
+	var travelled: Vector3 = app_scene.get_body_node(tracked).global_position - body_before
+	print("  %s travelled %s, pivot moved %s" % [
+		tracked, travelled, cam.camera_pivot - pivot_before])
+	_check(travelled.length() > 0.0, "the tracked body actually moved")
+	_check((cam.camera_pivot - pivot_before).is_equal_approx(travelled),
+		"pivot follows the body by exactly its displacement")
+
+	app._on_follow_selected(0)
+	_check(cam.follow_body.is_empty(), "selecting None stops following")
+
+	print("
+== saved camera presets ==")
+	app.apply_view("top")
+	app.set_orthographic(true)
+	var saved_rotation: Vector3 = cam.target_rotation
+	var saved_distance: float = cam.target_distance
+	app.save_camera_preset("figure 1")
+
+	# Move well away, then restore: a saved preset exists so a framing found by
+	# hand can be returned to exactly, including its projection.
+	app.apply_view("front")
+	app.set_orthographic(false)
+	_check(not cam.target_rotation.is_equal_approx(saved_rotation),
+		"camera moved away from the saved preset")
+
+	app.restore_camera_preset("figure 1")
+	_check(cam.target_rotation.is_equal_approx(saved_rotation),
+		"restoring a camera preset returns the orientation")
+	_check(is_equal_approx(cam.target_distance, saved_distance),
+		"restoring a camera preset returns the distance")
+	_check(cam.projection == Camera3D.PROJECTION_ORTHOGONAL,
+		"restoring a camera preset returns the projection")
+
+	# Round-trip through the config file, the way a returning visitor gets it.
+	app._save_settings()
+	var camera_config := ConfigFile.new()
+	camera_config.load("user://osim_app.cfg")
+	var stored: Dictionary = camera_config.get_value("camera", "presets", {})
+	_check(stored.has("figure 1"), "camera presets persist to the config file")
+	app.set_orthographic(false)
 
 	print("\n== geometry winding ==")
 	# VTK, STL and OBJ all store polygons counter-clockwise seen from outside;

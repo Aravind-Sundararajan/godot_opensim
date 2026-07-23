@@ -122,6 +122,16 @@ layout_mode = 2
 tooltip_text = "IK regularization: 0 = exact tracking, higher = smoother but less accurate"
 text = "IK reg"
 
+[node name="FollowLabel" type="Label" parent="Main/ActionBar"]
+layout_mode = 2
+tooltip_text = "Keep a body in frame during playback. Tracking is applied as an offset from where the body was when you switched it on, so engaging it never jumps the view."
+text = "Follow"
+
+[node name="FollowPicker" type="OptionButton" parent="Main/ActionBar"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(110, 0)
+layout_mode = 2
+
 [node name="RegWeightSlider" type="HSlider" parent="Main/ActionBar"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(90, 0)

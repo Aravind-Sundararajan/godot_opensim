@@ -23,6 +23,45 @@ var target_distance: float
 # otherwise a pose drag would articulate the model and spin the camera at once.
 var drag_controller: OSimDragPoseController = null
 
+# -- Follow a body -------------------------------------------------------------
+#
+# Tracking is applied as an *offset* from where the body was when following was
+# switched on, not by snapping the pivot onto the body. That way engaging follow
+# never jumps the view, and orbiting/zooming while it is on still works normally
+# -- the user's framing is preserved and the subject simply stops drifting out
+# of frame during playback.
+
+## Empty when not following anything.
+var follow_body := ""
+var _follow_origin := Vector3.ZERO
+var _follow_engaged := false
+
+
+## Start tracking `body_name`, anchored at its current world position. Pass an
+## empty name to stop.
+func set_follow_body(body_name: String, current_position: Vector3) -> void:
+	follow_body = body_name
+	_follow_engaged = not body_name.is_empty()
+	_follow_origin = current_position
+	_follow_base = camera_pivot
+
+
+func clear_follow() -> void:
+	set_follow_body("", Vector3.ZERO)
+
+
+## Feed the tracked body's latest world position; the pivot shifts by however far
+## it has moved since follow was engaged.
+func update_follow(current_position: Vector3) -> void:
+	if not _follow_engaged:
+		return
+	camera_pivot = _follow_base + (current_position - _follow_origin)
+
+
+## Pivot at the moment following was engaged, so the offset is measured from a
+## fixed reference rather than accumulating.
+var _follow_base := Vector3.ZERO
+
 func _ready():
 	# Store initial position as our zoom reference
 	current_distance = transform.origin.length()

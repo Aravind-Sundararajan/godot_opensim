@@ -35,9 +35,6 @@ func setup(category_name: String, label: String) -> void:
 	_base_text = label
 	text = label
 	toggle_mode = false
-	# Clicking the button body toggles the whole category; the arrow opens the
-	# list. Godot has no split-button, so the popup is opened manually from the
-	# arrow region only (see _gui_input).
 	get_popup().id_pressed.connect(_on_id_pressed)
 	_rebuild_popup()
 	_update_label()
@@ -141,15 +138,16 @@ func _set_category(visible_: bool) -> void:
 	_update_label()
 
 
-## Clicking the label toggles the whole category: all on -> all off, otherwise
-## turn everything on. The arrow still opens the list.
+## Clicking the state icon toggles the whole category; clicking anywhere else
+## opens the list. The icon is the visible target for it -- the earlier version
+## reserved a strip on the right for this, but MenuButton draws no dropdown
+## arrow, so that hit region was invisible and undiscoverable.
 func _gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton) or not event.pressed:
 		return
 	if event.button_index != MOUSE_BUTTON_LEFT:
 		return
-	# Right-hand strip is the dropdown arrow; leave it to MenuButton.
-	if event.position.x > size.x - 22.0:
+	if event.position.x > float(ICON_SIZE) + 10.0:
 		return
 	accept_event()
 	_set_category(not _category_visible)
@@ -160,16 +158,64 @@ func set_category_visible(visible_: bool) -> void:
 	_update_label()
 
 
-## Tri-state feedback in the label: a category that is on but partly filtered
-## reads differently from one that is fully on or fully off.
+## Tri-state feedback, drawn as an icon rather than written into the label.
+##
+## This used to append a Unicode circle (U+25CF / U+25CB / U+25D0) to the text.
+## Those glyphs exist in a desktop system font but not in the font Godot bundles
+## into the web export, and the web build has no system fallback to reach for --
+## so every toolbar button showed a tofu box. Generating the pixels ourselves is
+## the only version that is guaranteed to look the same on every target.
 func _update_label() -> void:
 	var shown := _items.size() - _hidden.size()
 	if not _category_visible or shown == 0:
-		text = "%s  ○" % _base_text
+		icon = _state_icon(State.OFF)
 	elif _hidden.is_empty():
-		text = "%s  ●" % _base_text
+		icon = _state_icon(State.ON)
 	else:
-		text = "%s  ◐" % _base_text
+		icon = _state_icon(State.PARTIAL)
+
+
+enum State { OFF, PARTIAL, ON }
+
+const ICON_SIZE := 14
+const ICON_ON := Color(0.45, 0.82, 0.42)
+const ICON_OFF := Color(0.58, 0.60, 0.65)
+
+## Shared across every category button -- three little textures total.
+static var _icon_cache: Dictionary = {}
+
+
+static func _state_icon(state: int) -> Texture2D:
+	if _icon_cache.has(state):
+		return _icon_cache[state]
+
+	var image := Image.create(ICON_SIZE, ICON_SIZE, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0, 0, 0, 0))
+
+	var centre := Vector2(ICON_SIZE - 1, ICON_SIZE - 1) * 0.5
+	var outer := ICON_SIZE * 0.40
+	var tint := ICON_OFF if state == State.OFF else ICON_ON
+
+	for y in ICON_SIZE:
+		for x in ICON_SIZE:
+			var distance := Vector2(x, y).distance_to(centre)
+			# Soft one-pixel falloff, so the circle does not look stair-stepped
+			# at this size.
+			var ring := clampf(1.0 - absf(distance - outer + 0.5) / 1.2, 0.0, 1.0)
+			var fill := clampf(outer - 0.8 - distance, 0.0, 1.0)
+			var alpha := ring
+			match state:
+				State.ON:
+					alpha = maxf(ring, fill)
+				State.PARTIAL:
+					# Ring plus a small centre dot: reads as "some of these".
+					alpha = maxf(ring, clampf(outer * 0.45 - distance, 0.0, 1.0))
+			if alpha > 0.0:
+				image.set_pixel(x, y, Color(tint, alpha))
+
+	var texture := ImageTexture.create_from_image(image)
+	_icon_cache[state] = texture
+	return texture
 
 
 func set_filter(filter: String) -> void:

@@ -74,10 +74,20 @@ var _preset_name := OSimViewPresets.STUDIO
 var _appearance_panel: OSimAppearancePanel
 ## category name -> its toolbar dropdown.
 var _category_menus: Dictionary = {}
+var _axis_gizmo: OSimAxisGizmo
 
 ## These sit above the view-preset ids, which are indices into VIEW_PRESETS.
 const APPEARANCE_MENU_ID := 100
 const ORTHOGRAPHIC_MENU_ID := 101
+const SAVE_CAMERA_MENU_ID := 102
+## Saved camera presets get ids from here up, so they never collide with the
+## fixed commands above or with the view-preset indices below them.
+const CAMERA_PRESET_ID_BASE := 200
+
+## name -> {rotation, pivot, distance, orthographic}, persisted in the config.
+var _camera_presets: Dictionary = {}
+var _camera_name_dialog: AcceptDialog
+var _camera_name_edit: LineEdit
 
 ## Default geometry bundled into the export, used on web where the user cannot
 ## browse to a Geometry folder on their own machine.
@@ -94,6 +104,10 @@ const WebFileScript := preload(
 var _web_file: Node
 
 @onready var _view_menu: MenuButton = %ViewMenu
+@onready var _follow_picker: OptionButton = %FollowPicker
+
+## First entry in the Follow dropdown, matching osim_render's label.
+const NO_FOLLOW := "None"
 @onready var _empty_state: Label = %EmptyStateLabel
 @onready var _splits: HSplitContainer = %Splits
 @onready var _center_split: HSplitContainer = %CenterSplit
@@ -162,6 +176,18 @@ func _ready() -> void:
 	_toggle_pose.toggled.connect(_on_pose_toggled)
 	_reg_weight_slider.value_changed.connect(_on_reg_weight_changed)
 	_coordinate_panel.pin_toggled.connect(_on_pin_toggled)
+	_follow_picker.item_selected.connect(_on_follow_selected)
+	_rebuild_follow_picker()
+
+	# Orientation readout in the viewport corner, like osim_render's. Parented
+	# to the viewport container so it tracks the panel, and ignores the mouse so
+	# it cannot swallow a click meant for the model underneath.
+	_axis_gizmo = OSimAxisGizmo.new()
+	_axis_gizmo.camera = _camera
+	_axis_gizmo.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_axis_gizmo.size = Vector2(74, 74)
+	_axis_gizmo.position = Vector2(-86, 12)
+	_viewport_container.add_child(_axis_gizmo)
 
 	_drag_sphere_material = StandardMaterial3D.new()
 	_drag_sphere_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -193,7 +219,19 @@ func _ready() -> void:
 		view_popup.add_item(VIEW_PRESETS[i].capitalize(), i)
 	view_popup.add_separator()
 	view_popup.add_check_item("Orthographic", ORTHOGRAPHIC_MENU_ID)
+	view_popup.add_separator()
+	view_popup.add_item("Save Camera Preset...", SAVE_CAMERA_MENU_ID)
+	view_popup.add_separator()
 	view_popup.add_item("Appearance...", APPEARANCE_MENU_ID)
+
+	_camera_name_edit = LineEdit.new()
+	_camera_name_edit.placeholder_text = "Preset name"
+	_camera_name_edit.custom_minimum_size.x = 220
+	_camera_name_dialog = AcceptDialog.new()
+	_camera_name_dialog.title = "Save Camera Preset"
+	_camera_name_dialog.add_child(_camera_name_edit)
+	_camera_name_dialog.confirmed.connect(_on_camera_preset_named)
+	add_child(_camera_name_dialog)
 	view_popup.id_pressed.connect(_on_view_preset)
 
 	_appearance_panel = OSimAppearancePanel.new()
@@ -256,6 +294,13 @@ func _sync_viewport_size() -> void:
 	_subviewport.size = Vector2i(maxi(2, int(panel.x)), maxi(2, int(panel.y)))
 
 
+## Follow has to run after whatever moved the model this frame -- playback,
+## a coordinate slider or an IK drag -- so it rides _process rather than
+## hooking each of those paths. It early-returns when nothing is tracked.
+func _process(_delta: float) -> void:
+	_update_follow()
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_R and not _model_path_edit.text.is_empty():
@@ -315,6 +360,7 @@ func load_model(path: String) -> void:
 		return  # model_load_failed has already updated the status bar
 	_scene.build_from_manager()
 	_populate_category_menus()
+	_rebuild_follow_picker()
 	_frame_camera()
 
 
@@ -527,6 +573,14 @@ func _on_view_preset(id: int) -> void:
 	if id == ORTHOGRAPHIC_MENU_ID:
 		set_orthographic(_camera.projection != Camera3D.PROJECTION_ORTHOGONAL)
 		return
+	if id == SAVE_CAMERA_MENU_ID:
+		_camera_name_edit.text = ""
+		_camera_name_dialog.popup_centered(Vector2i(300, 110))
+		_camera_name_edit.grab_focus()
+		return
+	if id >= CAMERA_PRESET_ID_BASE:
+		restore_camera_preset(_camera_presets.keys()[id - CAMERA_PRESET_ID_BASE])
+		return
 	if _scene.is_built():
 		_camera.apply_preset(VIEW_PRESETS[id], _scene.compute_bounds())
 
@@ -546,6 +600,86 @@ func set_orthographic(enabled: bool) -> void:
 	var index := popup.get_item_index(ORTHOGRAPHIC_MENU_ID)
 	if index >= 0:
 		popup.set_item_checked(index, enabled)
+
+
+## Follow entries are the model's bodies, so the list is rebuilt per model.
+## Selecting resets tracking to the body's current position, so engaging follow
+## never jumps the view.
+func _rebuild_follow_picker() -> void:
+	_follow_picker.clear()
+	_follow_picker.add_item(NO_FOLLOW)
+	for body_name in ModelManager.get_body_names():
+		_follow_picker.add_item(body_name)
+	_follow_picker.selected = 0
+	_camera.clear_follow()
+
+
+func _on_follow_selected(index: int) -> void:
+	if index <= 0:
+		_camera.clear_follow()
+		_status_label.text = "Camera follow off"
+		return
+	var body_name := _follow_picker.get_item_text(index)
+	_camera.set_follow_body(body_name, _body_position(body_name))
+	_status_label.text = "Camera following %s" % body_name
+
+
+func _body_position(body_name: String) -> Vector3:
+	var node := _scene.get_body_node(body_name)
+	return Vector3.ZERO if node == null else node.global_position
+
+
+## Called after every frame update so a tracked body keeps its framing.
+func _update_follow() -> void:
+	if _camera.follow_body.is_empty():
+		return
+	_camera.update_follow(_body_position(_camera.follow_body))
+
+
+## Store where the camera is now under `preset_name`. Saved rather than derived
+## so a framing found by hand -- the one that actually shows the thing you care
+## about -- can be returned to exactly.
+func save_camera_preset(preset_name: String) -> void:
+	if preset_name.strip_edges().is_empty():
+		return
+	_camera_presets[preset_name] = {
+		"rotation": _camera.target_rotation,
+		"pivot": _camera.camera_pivot,
+		"distance": _camera.target_distance,
+		"orthographic": _camera.projection == Camera3D.PROJECTION_ORTHOGONAL,
+	}
+	_rebuild_camera_preset_menu()
+	_save_settings()
+	_status_label.text = "Saved camera preset '%s'" % preset_name
+
+
+func restore_camera_preset(preset_name: String) -> void:
+	var preset: Dictionary = _camera_presets.get(preset_name, {})
+	if preset.is_empty():
+		return
+	_camera.target_rotation = preset["rotation"]
+	_camera.rotation = preset["rotation"]
+	_camera.camera_pivot = preset["pivot"]
+	_camera.target_distance = preset["distance"]
+	_camera.current_distance = preset["distance"]
+	set_orthographic(bool(preset["orthographic"]))
+	_status_label.text = "Camera preset '%s'" % preset_name
+
+
+func _on_camera_preset_named() -> void:
+	save_camera_preset(_camera_name_edit.text.strip_edges())
+
+
+## Saved presets live at the bottom of the View menu, rebuilt whenever the set
+## changes so the ids stay in step with the dictionary order.
+func _rebuild_camera_preset_menu() -> void:
+	var popup := _view_menu.get_popup()
+	while popup.get_item_count() > 0 			and popup.get_item_id(popup.get_item_count() - 1) >= CAMERA_PRESET_ID_BASE:
+		popup.remove_item(popup.get_item_count() - 1)
+	var index := 0
+	for preset_name in _camera_presets:
+		popup.add_item("Camera: %s" % preset_name, CAMERA_PRESET_ID_BASE + index)
+		index += 1
 
 
 func apply_view(preset: String) -> void:
@@ -585,6 +719,8 @@ func _load_settings() -> void:
 	# Start from the named preset, then lay any individually-tweaked fields over
 	# it -- that way a preset gaining a new field in a later build still picks up
 	# the new default instead of being stuck with a stale saved value.
+	_camera_presets = config.get_value("camera", "presets", {})
+	_rebuild_camera_preset_menu()
 	_preset_name = config.get_value("appearance", "preset", OSimViewPresets.STUDIO)
 	var appearance := OSimViewPresets.make(_preset_name)
 	appearance.from_dict(config.get_value("appearance", "settings", {}))
@@ -600,6 +736,7 @@ func _save_settings() -> void:
 	config.set_value("layout", "right_dock_split", _center_split.split_offset)
 	config.set_value("layout", "inspector_split", _right_split.split_offset)
 	config.set_value("layout", "window_size", get_window().size)
+	config.set_value("camera", "presets", _camera_presets)
 	config.set_value("appearance", "preset", _preset_name)
 	config.set_value("appearance", "settings", _presentation.settings.to_dict())
 	config.save(CONFIG_PATH)
