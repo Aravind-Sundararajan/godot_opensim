@@ -10,6 +10,8 @@
 [ext_resource type="Script" path="res://app/inspector_panel.gd" id="8_insp"]
 [ext_resource type="Script" path="res://addons/opensim_integration/core/drag_pose_controller.gd" id="9_dpc"]
 
+[ext_resource type="Script" path="res://app/category_menu.gd" id="9_catmenu"]
+
 [sub_resource type="ViewportTexture" id="ViewportTexture_app"]
 viewport_path = NodePath("Main/Splits/CenterSplit/ViewportContainer/SubViewport")
 
@@ -137,59 +139,64 @@ layout_mode = 2
 layout_mode = 2
 text = "Show:"
 
-[node name="ToggleBodies" type="CheckButton" parent="Main/DisplayBar"]
+[node name="ToggleBodies" type="MenuButton" parent="Main/DisplayBar"]
 unique_name_in_owner = true
 layout_mode = 2
-button_pressed = true
 text = "Bodies"
+script = ExtResource("9_catmenu")
 
-[node name="ToggleJoints" type="CheckButton" parent="Main/DisplayBar"]
+[node name="ToggleJoints" type="MenuButton" parent="Main/DisplayBar"]
 unique_name_in_owner = true
 layout_mode = 2
-button_pressed = true
 text = "Joints"
+script = ExtResource("9_catmenu")
 
-[node name="ToggleMarkers" type="CheckButton" parent="Main/DisplayBar"]
+[node name="ToggleMarkers" type="MenuButton" parent="Main/DisplayBar"]
 unique_name_in_owner = true
 layout_mode = 2
-button_pressed = true
 text = "Markers"
+script = ExtResource("9_catmenu")
 
-[node name="ToggleMuscles" type="CheckButton" parent="Main/DisplayBar"]
+[node name="ToggleMuscles" type="MenuButton" parent="Main/DisplayBar"]
 unique_name_in_owner = true
 layout_mode = 2
-button_pressed = true
 text = "Muscles"
+script = ExtResource("9_catmenu")
 
-[node name="ToggleFrames" type="CheckButton" parent="Main/DisplayBar"]
+[node name="ToggleFrames" type="MenuButton" parent="Main/DisplayBar"]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show coordinate frames: joint parent (orange) / child (cyan) frames and body origins (white), as RGB axis triads."
 text = "Frames"
+script = ExtResource("9_catmenu")
 
-[node name="TogglePathPoints" type="CheckButton" parent="Main/DisplayBar"]
+[node name="TogglePathPoints" type="MenuButton" parent="Main/DisplayBar"]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show muscle path points (via points and wrap points) as beads along each muscle path."
 text = "Path Pts"
+script = ExtResource("9_catmenu")
 
-[node name="ToggleWrap" type="CheckButton" parent="Main/DisplayBar"]
+[node name="ToggleWrap" type="MenuButton" parent="Main/DisplayBar"]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show muscle wrapping surfaces (cylinders, spheres, ellipsoids) as translucent shapes."
 text = "Wrap"
+script = ExtResource("9_catmenu")
 
-[node name="ToggleContacts" type="CheckButton" parent="Main/DisplayBar"]
+[node name="ToggleContacts" type="MenuButton" parent="Main/DisplayBar"]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show contact geometry: contact spheres and half-space planes used for contact forces."
 text = "Contacts"
+script = ExtResource("9_catmenu")
 
-[node name="ToggleForces" type="CheckButton" parent="Main/DisplayBar"]
+[node name="ToggleForces" type="MenuButton" parent="Main/DisplayBar"]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show forces as arrows at their application point (requires a Dynamics realize per frame -- costs performance)."
 text = "Forces"
+script = ExtResource("9_catmenu")
 
 [node name="ToggleActivation" type="CheckButton" parent="Main/DisplayBar"]
 unique_name_in_owner = true
@@ -224,7 +231,7 @@ size_flags_horizontal = 3
 mouse_filter = 0
 texture = SubResource("ViewportTexture_app")
 expand_mode = 1
-stretch_mode = 5
+stretch_mode = 0
 script = ExtResource("2_vih")
 
 [node name="SubViewport" type="SubViewport" parent="Main/Splits/CenterSplit/ViewportContainer"]

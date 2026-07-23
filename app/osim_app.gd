@@ -29,6 +29,12 @@ extends Control
 @onready var _drag_controller: OSimDragPoseController = %DragPoseController
 @onready var _viewport_container: TextureRect = %ViewportContainer
 @onready var _subviewport: SubViewport = %SubViewport
+## Reached through %ModelViewer, not as %ScenePresentation: unique names only
+## resolve within their own scene's ownership scope, and this node belongs to the
+## instanced model_viewer.tscn rather than to the app scene. Same reason
+## _camera is fetched as "%ModelViewer/Camera3D".
+@onready var _presentation: OSimScenePresentation = get_node(
+	"%ModelViewer/ScenePresentation")
 
 ## Guards the timeline -> seek -> playback_time_changed -> timeline loop,
 ## same pattern as the coordinate panel's _suppress_slider_signal.
@@ -47,7 +53,31 @@ var _drag_sphere: MeshInstance3D
 var _drag_sphere_material: StandardMaterial3D
 
 const CONFIG_PATH := "user://osim_app.cfg"
-const VIEW_PRESETS := ["front", "side", "top", "iso"]
+## Six orthogonal views plus isometric, matching osim_render. Index is the
+## popup id, so order here is the order in the View menu.
+const VIEW_PRESETS := ["front", "back", "left", "right", "top", "bottom", "iso"]
+
+## Numpad shortcuts, Blender/osim_render style: 1 front, 3 right, 7 top, each
+## with Shift for the opposite side.
+const VIEW_SHORTCUTS := {
+	KEY_1: "front", KEY_3: "right", KEY_7: "top",
+	KEY_KP_1: "front", KEY_KP_3: "right", KEY_KP_7: "top",
+}
+const VIEW_SHORTCUTS_SHIFTED := {
+	KEY_1: "back", KEY_3: "left", KEY_7: "bottom",
+	KEY_KP_1: "back", KEY_KP_3: "left", KEY_KP_7: "bottom",
+}
+
+## Which named appearance preset is selected. Individual tweaks are layered over
+## it and stored separately (see _load_settings).
+var _preset_name := OSimViewPresets.STUDIO
+var _appearance_panel: OSimAppearancePanel
+## category name -> its toolbar dropdown.
+var _category_menus: Dictionary = {}
+
+## These sit above the view-preset ids, which are indices into VIEW_PRESETS.
+const APPEARANCE_MENU_ID := 100
+const ORTHOGRAPHIC_MENU_ID := 101
 
 ## Default geometry bundled into the export, used on web where the user cannot
 ## browse to a Geometry folder on their own machine.
@@ -83,7 +113,11 @@ func _ready() -> void:
 		%ToggleWrap: OpenSimScene.CATEGORY_WRAP,
 	}
 	for toggle in category_toggles:
-		toggle.toggled.connect(_on_category_toggled.bind(category_toggles[toggle]))
+		var menu := toggle as OSimCategoryMenu
+		menu.setup(category_toggles[toggle], menu.text)
+		menu.category_toggled.connect(_on_category_toggled_by_menu)
+		menu.item_toggled.connect(_on_item_toggled)
+		_category_menus[category_toggles[toggle]] = menu
 	_toggle_activation.toggled.connect(_on_activation_toggled)
 	_model_dialog.file_selected.connect(load_model)
 	_geometry_dialog.dir_selected.connect(_on_geometry_dir_selected)
@@ -123,6 +157,8 @@ func _ready() -> void:
 	_camera.drag_controller = _drag_controller
 	_inspector.set_scene(_scene)
 	_viewport_container.gui_input.connect(_on_viewport_gui_input)
+	_viewport_container.resized.connect(_sync_viewport_size)
+	_sync_viewport_size()
 	_toggle_pose.toggled.connect(_on_pose_toggled)
 	_reg_weight_slider.value_changed.connect(_on_reg_weight_changed)
 	_coordinate_panel.pin_toggled.connect(_on_pin_toggled)
@@ -155,19 +191,37 @@ func _ready() -> void:
 	var view_popup := _view_menu.get_popup()
 	for i in VIEW_PRESETS.size():
 		view_popup.add_item(VIEW_PRESETS[i].capitalize(), i)
+	view_popup.add_separator()
+	view_popup.add_check_item("Orthographic", ORTHOGRAPHIC_MENU_ID)
+	view_popup.add_item("Appearance...", APPEARANCE_MENU_ID)
 	view_popup.id_pressed.connect(_on_view_preset)
 
+	_appearance_panel = OSimAppearancePanel.new()
+	_appearance_panel.hide()
+	add_child(_appearance_panel)
+	_appearance_panel.setup(_presentation)
+	_appearance_panel.preset_selected.connect(_on_appearance_preset_selected)
+
 	_load_settings()
+	# _load_settings may have restored a preset and per-field tweaks, so the
+	# panel's controls have to be re-read from the settings it actually applied.
+	_appearance_panel.select_preset(_preset_name)
+	_appearance_panel.refresh()
 
 	_status_label.text = "Open a .osim model to begin -- drag and drop works too. R reloads."
 	if not _model_path_edit.text.is_empty():
 		_status_label.text = "Press R to reload %s" % _model_path_edit.text.get_file()
 
-	# On web, greet the visitor with the sample model already loaded so the page
-	# is not an empty viewport. They can then Open their own file. Skipped if a
-	# previous session restored a model path.
-	if OS.has_feature("web") and _model_path_edit.text.strip_edges().is_empty():
-		_stage_and_load_sample_web()
+	# On web, never greet a visitor with an empty viewport. A returning visitor
+	# has a model path restored from the last session -- reload it, since the
+	# file is still in the browser's persistent storage. Otherwise stage the
+	# bundled sample. Either way the page opens with something on screen.
+	if OS.has_feature("web"):
+		var restored := _model_path_edit.text.strip_edges()
+		if restored.is_empty() or not FileAccess.file_exists(restored):
+			_stage_and_load_sample_web()
+		else:
+			load_model(restored)
 
 
 ## Copy the bundled sample .osim out of the export pack into a loose user://
@@ -193,10 +247,24 @@ func _stage_and_load_sample_web() -> void:
 	load_model(dst_path)
 
 
+## Keep the 3D render target at the same pixel size as the panel that shows it.
+## The SubViewport carries a fixed size from the scene file, so any panel with a
+## different aspect letterboxes the render into dead bands -- and on the web the
+## panel is whatever the browser window happens to leave over.
+func _sync_viewport_size() -> void:
+	var panel := _viewport_container.size
+	_subviewport.size = Vector2i(maxi(2, int(panel.x)), maxi(2, int(panel.y)))
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_R and not _model_path_edit.text.is_empty():
 			load_model(_model_path_edit.text)
+			return
+		var table: Dictionary = (VIEW_SHORTCUTS_SHIFTED if event.shift_pressed
+			else VIEW_SHORTCUTS)
+		if table.has(event.keycode):
+			apply_view(table[event.keycode])
 
 
 ## Load a model through ModelManager and rebuild the 3D scene from it.
@@ -246,6 +314,7 @@ func load_model(path: String) -> void:
 	if not ok:
 		return  # model_load_failed has already updated the status bar
 	_scene.build_from_manager()
+	_populate_category_menus()
 	_frame_camera()
 
 
@@ -341,6 +410,9 @@ func _frame_camera() -> void:
 	var bounds := _scene.compute_bounds()
 	if bounds.size != Vector3.ZERO:
 		_camera.frame_bounds(bounds)
+		# The floor's AUTO placement sits it under the model, so it needs the
+		# new extent whenever the scene is rebuilt.
+		_presentation.set_content_bounds(bounds)
 
 
 ## Load a .mot/.sto motion for the currently loaded model.
@@ -410,6 +482,27 @@ func _on_category_toggled(pressed: bool, category: String) -> void:
 		_scene.refresh_from_model()
 
 
+func _on_category_toggled_by_menu(category: String, visible_: bool) -> void:
+	_on_category_toggled(visible_, category)
+
+
+## One element within a category was toggled. Re-show the category first if it
+## was off, otherwise ticking an item appears to do nothing.
+func _on_item_toggled(category: String, item: String, visible_: bool) -> void:
+	_scene.set_item_visible(category, item, visible_)
+	if visible_ and not _scene.is_category_visible(category):
+		_scene.set_category_visible(category, true)
+	_scene.refresh_from_model()
+
+
+## Fill every dropdown with the newly loaded model's elements.
+func _populate_category_menus() -> void:
+	for category in _category_menus:
+		var menu: OSimCategoryMenu = _category_menus[category]
+		menu.set_items(_scene.get_item_names(category))
+		menu.set_category_visible(_scene.is_category_visible(category))
+
+
 func _on_activation_toggled(pressed: bool) -> void:
 	_scene.show_muscle_activation = pressed
 	_scene.refresh_from_model()
@@ -428,8 +521,44 @@ func _on_files_dropped(files: PackedStringArray) -> void:
 
 
 func _on_view_preset(id: int) -> void:
+	if id == APPEARANCE_MENU_ID:
+		_appearance_panel.popup_centered(Vector2i(380, 640))
+		return
+	if id == ORTHOGRAPHIC_MENU_ID:
+		set_orthographic(_camera.projection != Camera3D.PROJECTION_ORTHOGONAL)
+		return
 	if _scene.is_built():
 		_camera.apply_preset(VIEW_PRESETS[id], _scene.compute_bounds())
+
+
+## Orthographic removes perspective foreshortening, which is what you want for
+## a figure where limb lengths have to be comparable across the frame.
+func set_orthographic(enabled: bool) -> void:
+	_camera.projection = (Camera3D.PROJECTION_ORTHOGONAL if enabled
+		else Camera3D.PROJECTION_PERSPECTIVE)
+	if enabled and _scene.is_built():
+		# Ortho ignores fov and uses size instead, so refit or the model either
+		# fills nothing or overflows the frame.
+		var bounds := _scene.compute_bounds()
+		if bounds.size != Vector3.ZERO:
+			_camera.size = maxf(bounds.size.x, bounds.size.y) * 1.4
+	var popup := _view_menu.get_popup()
+	var index := popup.get_item_index(ORTHOGRAPHIC_MENU_ID)
+	if index >= 0:
+		popup.set_item_checked(index, enabled)
+
+
+func apply_view(preset: String) -> void:
+	if _scene.is_built():
+		_camera.apply_preset(preset, _scene.compute_bounds())
+
+
+## The panel swapped the whole settings object; record which named look it is so
+## _save_settings persists the choice rather than only the resulting fields.
+func _on_appearance_preset_selected(preset_name: String) -> void:
+	_preset_name = preset_name
+	_frame_camera_bounds_to_floor()
+	_save_settings()
 
 
 func _load_settings() -> void:
@@ -437,13 +566,30 @@ func _load_settings() -> void:
 	if config.load(CONFIG_PATH) != OK:
 		return
 	_model_path_edit.text = config.get_value("paths", "last_model", "")
-	_geometry_path_edit.text = config.get_value("paths", "last_geometry", "")
+	var geometry: String = config.get_value("paths", "last_geometry", "")
+	# An empty restore on web would drop the bundled geometry default set above,
+	# leaving the sample model as untextured placeholder boxes.
+	if not (OS.has_feature("web") and geometry.strip_edges().is_empty()):
+		_geometry_path_edit.text = geometry
 	_splits.split_offset = config.get_value("layout", "outliner_split", _splits.split_offset)
 	_center_split.split_offset = config.get_value(
 		"layout", "right_dock_split", _center_split.split_offset)
 	_right_split.split_offset = config.get_value(
 		"layout", "inspector_split", _right_split.split_offset)
-	get_window().size = config.get_value("layout", "window_size", get_window().size)
+	# The browser owns the canvas size; pushing a persisted desktop window size
+	# onto the web build fights the page layout.
+	if not OS.has_feature("web"):
+		get_window().size = config.get_value("layout", "window_size", get_window().size)
+
+	# Appearance rides the same file, so a returning web visitor keeps their look.
+	# Start from the named preset, then lay any individually-tweaked fields over
+	# it -- that way a preset gaining a new field in a later build still picks up
+	# the new default instead of being stuck with a stale saved value.
+	_preset_name = config.get_value("appearance", "preset", OSimViewPresets.STUDIO)
+	var appearance := OSimViewPresets.make(_preset_name)
+	appearance.from_dict(config.get_value("appearance", "settings", {}))
+	_presentation.settings = appearance
+	_presentation.apply()
 
 
 func _save_settings() -> void:
@@ -454,7 +600,27 @@ func _save_settings() -> void:
 	config.set_value("layout", "right_dock_split", _center_split.split_offset)
 	config.set_value("layout", "inspector_split", _right_split.split_offset)
 	config.set_value("layout", "window_size", get_window().size)
+	config.set_value("appearance", "preset", _preset_name)
+	config.set_value("appearance", "settings", _presentation.settings.to_dict())
 	config.save(CONFIG_PATH)
+
+
+## Swap the whole look, discarding per-field tweaks. Kept here rather than in the
+## panel so the setting and its persistence stay together.
+func apply_view_preset(preset_name: String) -> void:
+	_preset_name = preset_name
+	_presentation.settings = OSimViewPresets.make(preset_name)
+	_presentation.apply()
+	_frame_camera_bounds_to_floor()
+	_save_settings()
+
+
+## A preset can change floor placement, so re-feed the current model extent.
+func _frame_camera_bounds_to_floor() -> void:
+	if _scene.is_built():
+		var bounds := _scene.compute_bounds()
+		if bounds.size != Vector3.ZERO:
+			_presentation.set_content_bounds(bounds)
 
 
 func _notification(what: int) -> void:
@@ -468,6 +634,14 @@ func _on_model_loaded(info: Dictionary) -> void:
 	# The pose solver is recreated on every load; re-apply the UI's weight.
 	_on_reg_weight_changed(_reg_weight_slider.value)
 	_empty_state.visible = false
+	# A freshly loaded model starts with nothing selected. Without this the
+	# outliner can carry a stale row across a reload, and on the web a stray
+	# pointer event delivered to the canvas as the page takes focus lands as a
+	# viewport pick -- so the first thing a visitor sees is one bone highlighted
+	# orange for no reason they can explain.
+	var outliner: Tree = get_node("%Outliner")
+	if outliner != null:
+		outliner.deselect_all()
 	_save_settings()
 	_status_label.text = "%s -- %d bodies, %d coordinates" % [
 		info.get("name", "model"), info.get("num_bodies", 0), info.get("num_coordinates", 0)]

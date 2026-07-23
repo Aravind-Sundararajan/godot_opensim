@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+	<!-- Display name for the page and the boot screen. Deliberately not
+	     $GODOT_PROJECT_NAME: that is the Godot project name ("godot_osim"),
+	     which also fixes the user:// storage path, so it cannot be renamed for
+	     presentation without orphaning returning visitors' saved settings. -->
+	<title>OpenSim in the Browser</title>
+	<style>
+		html, body { margin: 0; padding: 0; border: 0; height: 100%; }
+		body {
+			background-color: $GODOT_SPLASH_COLOR;
+			color: #e8e8ea;
+			overflow: hidden;
+			touch-action: none;
+			font-family: 'Segoe UI', system-ui, -apple-system, 'Noto Sans', Arial, sans-serif;
+		}
+		#canvas { display: block; }
+		#canvas:focus { outline: none; }
+
+		/* The boot overlay covers the canvas until the engine is running, then
+		   is removed from the DOM entirely so it cannot eat input events. */
+		#boot {
+			position: absolute;
+			inset: 0;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			background: radial-gradient(ellipse at 50% 35%, #2b2f36 0%, #17191d 70%);
+			z-index: 10;
+			padding: 2rem;
+			box-sizing: border-box;
+			text-align: center;
+		}
+		#boot h1 {
+			font-size: clamp(1.25rem, 3vw, 1.9rem);
+			font-weight: 600;
+			margin: 0 0 0.4rem;
+			letter-spacing: 0.01em;
+		}
+		#boot .sub {
+			font-size: clamp(0.8rem, 1.6vw, 0.95rem);
+			color: #9aa0aa;
+			margin: 0 0 2rem;
+			max-width: 34rem;
+			line-height: 1.5;
+		}
+		#bar {
+			width: min(26rem, 70vw);
+			height: 4px;
+			background: #33373f;
+			border-radius: 2px;
+			overflow: hidden;
+		}
+		#fill {
+			height: 100%;
+			width: 0%;
+			background: linear-gradient(90deg, #4a9c6d, #63c98d);
+			border-radius: 2px;
+			transition: width 0.18s ease-out;
+		}
+		/* Before any byte total is known the engine reports 0/0; sweep instead of
+		   sitting at zero, which reads as a hang. */
+		#bar.indeterminate #fill {
+			width: 35%;
+			animation: sweep 1.1s ease-in-out infinite;
+		}
+		@keyframes sweep {
+			0%   { transform: translateX(-100%); }
+			100% { transform: translateX(320%); }
+		}
+		#detail {
+			margin-top: 0.9rem;
+			font-size: 0.8rem;
+			color: #7c828c;
+			font-variant-numeric: tabular-nums;
+			min-height: 1.2em;
+		}
+		#note {
+			margin-top: 2.5rem;
+			font-size: 0.75rem;
+			color: #61666e;
+			max-width: 30rem;
+			line-height: 1.6;
+		}
+		#error {
+			display: none;
+			background: #40232a;
+			border: 1px solid #7d3a46;
+			border-radius: 0.5rem;
+			padding: 1rem 1.25rem;
+			margin-top: 1.5rem;
+			color: #f0d8dc;
+			font-size: 0.85rem;
+			line-height: 1.5;
+			max-width: 34rem;
+			text-align: left;
+			white-space: pre-wrap;
+		}
+	</style>
+	$GODOT_HEAD_INCLUDE
+</head>
+<body>
+	<canvas id="canvas">Your browser does not support the canvas tag.</canvas>
+	<noscript>This page needs JavaScript to run.</noscript>
+
+	<div id="boot">
+		<h1>OpenSim in the Browser</h1>
+		<p class="sub">Loading the OpenSim musculoskeletal engine, compiled to WebAssembly.</p>
+		<div id="bar" class="indeterminate"><div id="fill"></div></div>
+		<div id="detail">Starting&hellip;</div>
+		<p id="note">
+			The full physics engine runs locally in your browser &mdash; nothing is
+			uploaded. The first visit downloads a large bundle; it is cached
+			afterwards.
+		</p>
+		<div id="error"></div>
+	</div>
+
+	<script src="$GODOT_URL"></script>
+	<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+
+// Shown in the tab and on the boot screen. Change this one line to rebrand.
+const DISPLAY_NAME = 'OpenSim in the Browser';
+
+(function () {
+	const boot = document.getElementById('boot');
+	const bar = document.getElementById('bar');
+	const fill = document.getElementById('fill');
+	const detail = document.getElementById('detail');
+	const errorBox = document.getElementById('error');
+	let finished = false;
+
+	function mb(bytes) {
+		return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+	}
+
+	function fail(err) {
+		console.error(err);
+		finished = true;
+		let message;
+		if (err instanceof Error) {
+			message = err.message;
+		} else if (typeof err === 'string') {
+			message = err;
+		} else {
+			message = 'An unknown error occurred while starting.';
+		}
+		bar.style.display = 'none';
+		detail.textContent = 'Failed to start';
+		errorBox.textContent = message;
+		errorBox.style.display = 'block';
+	}
+
+	// The app is a multi-panel desktop layout (outliner, viewport, inspector).
+	// It runs on a phone but the panels leave very little viewport, so say that
+	// up front rather than letting it look broken.
+	if (window.innerWidth < 900) {
+		const note = document.getElementById('note');
+		const warn = document.createElement('p');
+		warn.style.color = '#c9a227';
+		warn.style.marginTop = '0.9rem';
+		warn.textContent = 'This is a desktop-style interface — a larger screen is recommended.';
+		note.appendChild(warn);
+	}
+
+	const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+	if (missing.length !== 0) {
+		fail('This browser is missing features required to run the app:\n\n' + missing.join('\n'));
+		return;
+	}
+
+	engine.startGame({
+		onProgress: function (current, total) {
+			// Godot only reports a total for files whose size it knows up front.
+			// When it does not have one, keep the sweeping bar rather than
+			// pinning the fill at 0% and looking stuck.
+			if (current > 0 && total > 0) {
+				bar.classList.remove('indeterminate');
+				const pct = Math.min(100, (current / total) * 100);
+				fill.style.width = pct.toFixed(1) + '%';
+				detail.textContent = mb(current) + ' of ' + mb(total) + '  (' + pct.toFixed(0) + '%)';
+			} else if (current > 0) {
+				detail.textContent = mb(current) + ' downloaded';
+			}
+		},
+	}).then(function () {
+		finished = true;
+		// Remove rather than hide: a full-screen overlay left in the DOM would
+		// keep swallowing mouse events meant for the 3D viewport.
+		boot.remove();
+		// Godot stamps the window title with the project name once it is up,
+		// which would put "godot_osim" in the tab of a public page.
+		const shown = document.title;
+		document.title = DISPLAY_NAME;
+		if (shown !== DISPLAY_NAME) {
+			new MutationObserver(function () {
+				if (document.title !== DISPLAY_NAME) {
+					document.title = DISPLAY_NAME;
+				}
+			}).observe(
+				document.querySelector('title'), { childList: true, characterData: true, subtree: true }
+			);
+		}
+	}, fail);
+
+	// The engine reports download progress but goes quiet during the long
+	// wasm compile/instantiate step. Say so, otherwise a still bar at ~100%
+	// looks like a hang on slower machines.
+	setTimeout(function () {
+		if (!finished && !errorBox.style.display.startsWith('block')) {
+			detail.textContent += detail.textContent ? '  — compiling…' : 'Compiling…';
+		}
+	}, 12000);
+}());
+	</script>
+</body>
+</html>

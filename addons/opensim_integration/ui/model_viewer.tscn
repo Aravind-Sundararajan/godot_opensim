@@ -2,15 +2,7 @@
 
 [ext_resource type="Script" path="res://addons/opensim_integration/ui/model_viewer.gd" id="1_gc4sh"]
 [ext_resource type="Script" path="res://addons/opensim_integration/scripts/camera_controller.gd" id="2_u8b5r"]
-
-[sub_resource type="Environment" id="Environment_2kk68"]
-background_mode = 1
-background_color = Color(0.14902, 0.14902, 0.14902, 1)
-ambient_light_source = 2
-ambient_light_color = Color(0.6, 0.6, 0.6, 1)
-tonemap_mode = 2
-ssao_enabled = true
-glow_enabled = true
+[ext_resource type="Script" path="res://addons/opensim_integration/ui/scene_presentation.gd" id="3_pres"]
 
 [node name="ModelViewer" type="Node3D"]
 script = ExtResource("1_gc4sh")
@@ -23,13 +15,6 @@ zoom_speed = 0.2
 min_zoom = 0.8
 max_zoom = 8.0
 
-[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
-transform = Transform3D(0.866025, 0.25, -0.433013, 0, 0.866025, 0.5, 0.5, -0.433013, 0.75, 0, 0, 0)
-shadow_enabled = true
-
-[node name="OmniLight3D" type="OmniLight3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, -1)
-light_energy = 0.5
-
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
-environment = SubResource("Environment_2kk68")
+[node name="ScenePresentation" type="Node3D" parent="."]
+unique_name_in_owner = true
+script = ExtResource("3_pres")

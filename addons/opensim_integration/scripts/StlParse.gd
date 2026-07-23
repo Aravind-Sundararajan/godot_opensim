@@ -68,14 +68,19 @@ static func _parse_ascii_stl(data: String) -> Mesh:
 		
 		for j in range(0, vertices.size(), 3):
 			if j + 2 < vertices.size():
+				# Second and third corners swapped: STL lists a facet's vertices
+				# counter-clockwise seen from outside, the opposite of what Godot
+				# treats as front-facing. Left in file order the mesh is inside-out
+				# and CULL_BACK draws its far interior wall instead of the near
+				# surface, which reads as the mesh being see-through.
 				st.set_normal(normals[j])
 				st.add_vertex(vertices[j])
-				
-				st.set_normal(normals[j+1])
-				st.add_vertex(vertices[j+1])
-				
+
 				st.set_normal(normals[j+2])
 				st.add_vertex(vertices[j+2])
+
+				st.set_normal(normals[j+1])
+				st.add_vertex(vertices[j+1])
 		
 		mesh = st.commit(mesh)
 	
@@ -128,9 +133,13 @@ static func _parse_binary_stl(file: FileAccess) -> Mesh:
 		var st = SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		
-		for i in range(vertices.size()):
-			st.set_normal(normals[i])
-			st.add_vertex(vertices[i])
+		# Emitted per triangle with the last two corners swapped -- see the ASCII
+		# path above for why STL's winding has to be reversed for Godot.
+		for i in range(0, vertices.size(), 3):
+			if i + 2 < vertices.size():
+				for k in [i, i + 2, i + 1]:
+					st.set_normal(normals[k])
+					st.add_vertex(vertices[k])
 		
 		mesh = st.commit(mesh)
 	
@@ -196,9 +205,13 @@ static func _parse_binary_stl_buffer(data: PackedByteArray) -> Mesh:
 		var st = SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		
-		for i in range(vertices.size()):
-			st.set_normal(normals[i])
-			st.add_vertex(vertices[i])
+		# Emitted per triangle with the last two corners swapped -- see the ASCII
+		# path above for why STL's winding has to be reversed for Godot.
+		for i in range(0, vertices.size(), 3):
+			if i + 2 < vertices.size():
+				for k in [i, i + 2, i + 1]:
+					st.set_normal(normals[k])
+					st.add_vertex(vertices[k])
 		
 		mesh = st.commit(mesh)
 	

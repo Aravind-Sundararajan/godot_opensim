@@ -156,7 +156,12 @@ func build_from_manager() -> void:
 		push_error("[OpenSimScene] no model loaded")
 		return
 	build(ModelManager.get_model(), ModelManager.get_state(), ModelManager.get_geometry_path())
-	apply_frame(ModelManager.compute_transforms())
+	# refresh_from_model(), not apply_frame(compute_transforms()): compute_transforms
+	# carries bodies/joints/markers/frames but no muscle paths, so seeding the scene
+	# with it left every muscle mesh empty until some later event happened to
+	# trigger a real refresh. Muscles were simply missing from a freshly loaded
+	# model unless you touched a coordinate first.
+	refresh_from_model()
 
 
 func clear() -> void:
@@ -245,7 +250,18 @@ func refresh_from_model() -> void:
 	if is_category_visible(CATEGORY_WRAP):
 		frame["wrap"] = ModelManager.compute_wrap_objects()
 	if is_category_visible(CATEGORY_FORCES):
-		frame["forces"] = ModelManager.compute_forces()
+		# Forces share one MultiMesh, so a hidden force has no node to switch
+		# off -- it has to be dropped from the data instead. Record the names
+		# seen first so the dropdown can list them.
+		var forces: Array = ModelManager.compute_forces()
+		_force_names = PackedStringArray()
+		var shown := []
+		for force in forces:
+			var force_name := String(force.get("name", ""))
+			_force_names.append(force_name)
+			if is_item_visible(CATEGORY_FORCES, force_name):
+				shown.append(force)
+		frame["forces"] = shown
 	apply_frame(frame)
 
 
@@ -258,6 +274,68 @@ func set_category_visible(category: String, visible_: bool) -> void:
 func is_category_visible(category: String) -> bool:
 	var container: Node3D = _containers.get(category)
 	return container != null and container.visible
+
+
+# -- Per-item visibility -------------------------------------------------------
+#
+# Every visualizer except Forces hands back a {name: Node3D} map from create(),
+# so hiding one element is just node.visible. Forces is the exception: all its
+# arrows live in a single MultiMesh, so there is no node to toggle and hidden
+# ones are filtered out of the data before the visualizer ever sees them.
+
+## category -> {item_name: true} for items the user has hidden.
+var _hidden_items: Dictionary = {}
+
+
+func _nodes_for(category: String) -> Dictionary:
+	match category:
+		CATEGORY_BODIES: return _body_nodes
+		CATEGORY_JOINTS: return _joint_nodes
+		CATEGORY_MARKERS: return _marker_nodes
+		CATEGORY_MUSCLES: return _muscle_nodes
+		CATEGORY_FRAMES: return _frame_nodes
+		CATEGORY_PATH_POINTS: return _path_point_nodes
+		CATEGORY_CONTACTS: return _contact_nodes
+		CATEGORY_WRAP: return _wrap_nodes
+	return {}
+
+
+## Names of everything in a category, for building its dropdown. Forces are
+## discovered per frame rather than at build time, so they are reported from the
+## most recent frame's data.
+func get_item_names(category: String) -> PackedStringArray:
+	if category == CATEGORY_FORCES:
+		return _force_names
+	var names := PackedStringArray()
+	for key in _nodes_for(category):
+		names.append(String(key))
+	return names
+
+
+func set_item_visible(category: String, item: String, visible_: bool) -> void:
+	var hidden: Dictionary = _hidden_items.get(category, {})
+	if visible_:
+		hidden.erase(item)
+	else:
+		hidden[item] = true
+	_hidden_items[category] = hidden
+
+	var node = _nodes_for(category).get(item)
+	if node != null:
+		(node as Node3D).visible = visible_
+
+
+func is_item_visible(category: String, item: String) -> bool:
+	return not _hidden_items.get(category, {}).has(item)
+
+
+func set_all_items_visible(category: String, visible_: bool) -> void:
+	for item in get_item_names(category):
+		set_item_visible(category, item, visible_)
+
+
+## Names seen in the last forces frame, so the dropdown has something to list.
+var _force_names := PackedStringArray()
 
 
 func get_categories() -> Array:

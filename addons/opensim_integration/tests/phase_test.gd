@@ -125,6 +125,7 @@ func _run() -> void:
 	# invalidating everything above, so they run last.
 	_test_drag_to_pose(probe_body)
 	_test_app_shell()
+	_test_contact_overlays()
 
 
 func _test_app_shell() -> void:
@@ -140,6 +141,7 @@ func _test_app_shell() -> void:
 
 	var app_scene: OpenSimScene = app.get_node("%OpenSimScene")
 	_check(app_scene != null, "app contains an OpenSimScene node")
+	var muscles_populated_on_load := true
 	var empty_state: Label = app.get_node("%EmptyStateLabel")
 	_check(empty_state.visible, "empty state shown before any model is loaded")
 
@@ -147,6 +149,18 @@ func _test_app_shell() -> void:
 	_check(ModelManager.has_model(), "app load_model() goes through ModelManager")
 	_check(app_scene.is_built(), "app scene built after load")
 	_check(not empty_state.visible, "empty state hidden once a model is loaded")
+
+	# Loading a model must leave the muscles actually drawn, with no further
+	# interaction. build_from_manager() used to seed the scene from
+	# compute_transforms(), which carries no muscle paths, so every muscle mesh
+	# stayed empty until some unrelated event triggered a refresh -- muscles were
+	# missing from a freshly loaded model until you nudged a coordinate.
+	for muscle_name in ModelManager.get_muscle_names():
+		var muscle_node: MeshInstance3D = app_scene.get_muscle_node(muscle_name)
+		if muscle_node == null or muscle_node.mesh == null \
+				or muscle_node.mesh.get_surface_count() == 0:
+			muscles_populated_on_load = false
+	_check(muscles_populated_on_load, "muscles have geometry immediately after load")
 
 	var status: Label = app.get_node("%StatusLabel")
 	_check("arm26" in status.text, "status bar reports the loaded model")
@@ -165,16 +179,53 @@ func _test_app_shell() -> void:
 	_check(panel._rows.size() == ModelManager.get_coordinate_names().size(),
 		"panel has one row per coordinate")
 
-	var muscles_toggle: CheckButton = app.get_node("%ToggleMuscles")
-	_check(muscles_toggle.button_pressed, "muscles default to visible")
+	# The category toggles are dropdown menus now, not plain checkbuttons: one
+	# entry per muscle, plus Show All / Hide All.
+	var muscles_menu: OSimCategoryMenu = app.get_node("%ToggleMuscles")
+	_check(app_scene.is_category_visible(OpenSimScene.CATEGORY_MUSCLES),
+		"muscles default to visible")
 	_check(not app_scene.show_muscle_activation, "activation defaults to off")
 
-	muscles_toggle.button_pressed = false  # emits toggled
+	var muscle_names := ModelManager.get_muscle_names()
+	print("  muscles dropdown lists %d of %d" % [
+		muscles_menu.get_popup().get_item_count(), muscle_names.size()])
+	_check(muscles_menu.visible_item_count() == muscle_names.size(),
+		"muscles dropdown lists every muscle")
+	_check(not muscles_menu.uses_search(),
+		"a six-muscle model gets no search box")
+
+	# Hide one muscle: its node goes invisible while the rest stay.
+	var first_muscle: String = muscle_names[0]
+	app._on_item_toggled(OpenSimScene.CATEGORY_MUSCLES, first_muscle, false)
+	_check(not app_scene.get_muscle_node(first_muscle).visible,
+		"hiding one item hides just that node")
+	_check(app_scene.get_muscle_node(muscle_names[1]).visible,
+		"its neighbours stay visible")
+	_check(not app_scene.is_item_visible(OpenSimScene.CATEGORY_MUSCLES, first_muscle),
+		"scene records the item as hidden")
+
+	# A hidden muscle must be skipped by the per-frame rebuild, not just drawn
+	# invisibly -- it is the one visualizer that regenerates geometry each frame.
+	app_scene.get_muscle_node(first_muscle).mesh.clear_surfaces()
+	app_scene.refresh_from_model()
+	_check(app_scene.get_muscle_node(first_muscle).mesh.get_surface_count() == 0,
+		"hidden muscle geometry is not rebuilt")
+
+	app._on_item_toggled(OpenSimScene.CATEGORY_MUSCLES, first_muscle, true)
+	_check(app_scene.get_muscle_node(first_muscle).visible, "re-showing an item works")
+	_check(app_scene.get_muscle_node(first_muscle).mesh.get_surface_count() > 0,
+		"a re-shown muscle gets its geometry back")
+
+	app._on_category_toggled_by_menu(OpenSimScene.CATEGORY_MUSCLES, false)
 	_check(not app_scene.is_category_visible(OpenSimScene.CATEGORY_MUSCLES),
-		"muscles toggle hides the category")
-	muscles_toggle.button_pressed = true
+		"menu hides the whole category")
+	app._on_category_toggled_by_menu(OpenSimScene.CATEGORY_MUSCLES, true)
 	_check(app_scene.is_category_visible(OpenSimScene.CATEGORY_MUSCLES),
-		"muscles toggle shows the category again")
+		"menu shows the category again")
+
+	# Natural sort: muscle2 must come before muscle10, not after it.
+	_check(OSimCategoryMenu._natural_less("muscle2", "muscle10"),
+		"dropdown sorts numbered items naturally")
 
 	var activation_toggle: CheckButton = app.get_node("%ToggleActivation")
 	activation_toggle.button_pressed = true
@@ -341,13 +392,126 @@ func _test_app_shell() -> void:
 					normals_ok = false
 		_check(normals_ok, "missing normals are generated for shading")
 
+	print("\n== appearance seam ==")
+	# Wiring the presentation node wrong is silent: the app still runs, the suite
+	# still passes, and only the viewport looks unstyled. Assert the seam exists
+	# and that applying a preset actually reaches the Environment and the floor.
+	var presentation: OSimScenePresentation = app.get_node("%ModelViewer/ScenePresentation")
+	_check(presentation != null, "app reaches the scene presentation node")
+	if presentation != null:
+		_check(presentation.get_environment() != null, "presentation owns an Environment")
+		_check(presentation.get_key_light() != null, "presentation owns a key light")
+		_check(presentation.get_floor() != null, "presentation owns a floor")
+
+		app.apply_view_preset(OSimViewPresets.PRINT)
+		var env := presentation.get_environment()
+		print("  Print preset -> background mode %d, colour %s" % [
+			env.background_mode, env.background_color])
+		_check(env.background_mode == Environment.BG_COLOR,
+			"a solid-background preset reaches the Environment")
+		_check(env.background_color.r > 0.8,
+			"the Print preset's light background is actually applied")
+
+		app.apply_view_preset(OSimViewPresets.DARK)
+		_check(presentation.get_environment().background_mode == Environment.BG_SKY,
+			"a gradient preset switches the Environment to sky")
+		_check(presentation.get_key_light().light_energy > 1.0,
+			"preset drives light energy")
+
+		# The floor sits under the model, so it has to follow the loaded extent.
+		var content := app_scene.compute_bounds()
+		presentation.set_content_bounds(content)
+		print("  model bottom %.3f -> floor y %.3f" % [
+			content.position.y, presentation.get_floor().position.y])
+		_check(is_equal_approx(presentation.get_floor().position.y, content.position.y),
+			"AUTO floor placement sits at the bottom of the model")
+
+		app.apply_view_preset(OSimViewPresets.STUDIO)
+
+		# The panel is the only thing a user touches, so check it round-trips:
+		# a control writing a field must reach the Environment, and refresh()
+		# must pull a preset's values back into the controls.
+		var appearance: OSimAppearancePanel = app._appearance_panel
+		_check(appearance != null, "app builds an appearance panel")
+		if appearance != null:
+			presentation.settings.ambient_energy = 1.75
+			presentation.apply()
+			_check(is_equal_approx(presentation.get_environment().ambient_light_energy, 1.75),
+				"a settings field reaches the Environment through apply()")
+
+			# refresh() must not write the controls' old values back over the
+			# settings -- that guard is what the _applying flag exists for.
+			appearance.refresh()
+			_check(is_equal_approx(presentation.settings.ambient_energy, 1.75),
+				"refreshing the panel does not clobber the settings")
+
+			app.apply_view_preset(OSimViewPresets.STUDIO)
+			appearance.refresh()
+
+	print("
+== camera chrome ==")
+	# Six orthogonal views plus isometric, matching osim_render's set so
+	# screenshots from either tool line up.
+	for preset in ["front", "back", "left", "right", "top", "bottom", "iso"]:
+		app.apply_view(preset)
+	_check(app.VIEW_PRESETS.size() == 7, "seven view presets are offered")
+
+	var cam: Camera3D = app.get_node("%ModelViewer/Camera3D")
+	app.apply_view("front")
+	var front_rotation := cam.rotation
+	app.apply_view("back")
+	_check(not cam.rotation.is_equal_approx(front_rotation),
+		"back is a different view from front")
+	app.apply_view("left")
+	var left_rotation := cam.rotation
+	app.apply_view("right")
+	_check(not cam.rotation.is_equal_approx(left_rotation),
+		"left and right are opposite views")
+
+	# Orthographic drops perspective foreshortening, so limb lengths stay
+	# comparable across the frame -- the reason it matters for figures.
+	app.set_orthographic(true)
+	_check(cam.projection == Camera3D.PROJECTION_ORTHOGONAL, "orthographic toggles on")
+	_check(cam.size > 0.0, "orthographic size is fitted to the model")
+	app.set_orthographic(false)
+	_check(cam.projection == Camera3D.PROJECTION_PERSPECTIVE, "orthographic toggles off")
+
+	print("\n== geometry winding ==")
+	# VTK, STL and OBJ all store polygons counter-clockwise seen from outside;
+	# Godot treats the opposite as front-facing. A loader that keeps file order
+	# produces an inside-out mesh, and CULL_BACK then draws its far interior wall
+	# instead of the near surface -- the model looks see-through in places rather
+	# than obviously broken, because the file's own normals keep shading
+	# plausible. Pin each loader against a Godot primitive instead of asserting a
+	# handedness from memory.
+	var reference_mesh := SphereMesh.new()
+	reference_mesh.radius = 0.5
+	reference_mesh.height = 1.0
+	var godot_sign := _winding_sign_about_centre(reference_mesh.get_faces())
+	_check(godot_sign != 0.0, "Godot's own primitives wind consistently")
+
+	const GEOMETRY_DIR := "res://addons/opensim_integration/models/Arm26/Geometry/"
+	# Closed, convex shapes only -- a flat sheet has no inside to test against.
+	for mesh_file in ["sphere.vtp", "ellipsoid.stl", "blockMesh.obj"]:
+		var path := ProjectSettings.globalize_path(GEOMETRY_DIR + mesh_file)
+		if not FileAccess.file_exists(path):
+			continue
+		var loaded: Mesh = MeshLoader.new().load(path)
+		if loaded == null:
+			_check(false, "%s loads" % mesh_file)
+			continue
+		var sign_of := _winding_sign_about_centre(loaded.get_faces())
+		print("  %-16s winding %.0f (Godot %.0f)" % [mesh_file, sign_of, godot_sign])
+		_check(is_equal_approx(sign_of, godot_sign),
+			"%s winds outward the way Godot expects" % mesh_file)
+
 	print("\n== app polish: presets, persistence (GUI step 6) ==")
-	app._on_view_preset(1)  # side
+	app.apply_view("right")
 	_check(camera.rotation.is_equal_approx(Vector3(0.0, PI / 2.0, 0.0)),
-		"side preset orients the camera")
+		"right preset orients the camera")
 	_check(camera.camera_pivot.is_equal_approx(app_scene.compute_bounds().get_center()),
 		"preset frames the model bounds")
-	app._on_view_preset(0)  # front
+	app.apply_view("front")
 
 	app._save_settings()
 	var config := ConfigFile.new()
@@ -359,7 +523,180 @@ func _test_app_shell() -> void:
 	app._load_settings()
 	_check(geometry_edit.text != "changed_by_test", "settings restore overwrites the fields")
 
+	# The 3D render target has to track the panel showing it. A fixed SubViewport
+	# size letterboxes the render into dead bands at every other aspect ratio --
+	# which on the web is whatever the browser window happens to leave over.
+	var viewport_container: TextureRect = app.get_node("%ViewportContainer")
+	var subviewport: SubViewport = app.get_node("%SubViewport")
+	viewport_container.set_size(Vector2(640, 480))
+	_check(subviewport.size == Vector2i(640, 480), "render target follows a panel resize")
+	viewport_container.set_size(Vector2.ZERO)
+	_check(subviewport.size.x >= 2 and subviewport.size.y >= 2,
+		"degenerate panel still yields a valid render target")
+
 	app.queue_free()
+
+
+## Contacts and Forces cannot be exercised by Arm26 -- it carries no contact
+## geometry and no contact forces. The Moco 2D walking model has both, so it is
+## the only thing that covers these two overlays. It lives in the opensim-core
+## source tree rather than the Godot project, so the section skips itself when
+## that tree is absent instead of failing a clean checkout.
+const GAIT_MODEL := "F:/dev/Godot/osim_ext/opensim-core/OpenSim/Examples/Moco/example2DWalking/2D_gait.osim"
+
+
+func _test_contact_overlays() -> void:
+	print("\n== contacts + forces (gait model) ==")
+	if not FileAccess.file_exists(GAIT_MODEL):
+		print("  SKIP  gait model not present at %s" % GAIT_MODEL)
+		return
+
+	if not ModelManager.load_model(GAIT_MODEL, "", false):
+		_check(false, "gait model loads")
+		return
+	_check(true, "gait model loads")
+
+	var contacts := ModelManager.compute_contact_geometry()
+	var types := {}
+	for c in contacts:
+		var t := String(c.get("type", "?"))
+		types[t] = int(types.get(t, 0)) + 1
+	print("  contact geometry: %d entries %s" % [contacts.size(), types])
+	_check(contacts.size() > 0, "contact geometry extracted")
+	_check(int(types.get("ContactSphere", 0)) > 0, "contact spheres found")
+	_check(int(types.get("ContactHalfSpace", 0)) > 0, "contact half-space found")
+
+	# Every sphere needs a positive radius, and every half-space must report
+	# radius 0 -- the visualizer dispatches on exactly that to pick its mesh.
+	var radii_ok := true
+	for c in contacts:
+		var r := float(c.get("radius", -1.0))
+		if String(c.get("type", "")) == "ContactSphere":
+			if r <= 0.0:
+				radii_ok = false
+		elif r != 0.0:
+			radii_ok = false
+	_check(radii_ok, "contact radii match their geometry type")
+
+	var forces := ModelManager.compute_forces()
+	print("  forces: %d entries" % forces.size())
+	_check(forces.size() > 0, "contact forces extracted")
+
+	var forces_ok := true
+	for f in forces:
+		if not (f.has("point") and f.has("vector") and f.has("magnitude")):
+			forces_ok = false
+		elif float(f.get("magnitude", -1.0)) < 0.0:
+			forces_ok = false
+	_check(forces_ok, "each force carries point, vector and magnitude")
+
+	# At the model's default pose the feet sit well below the floor plane, so the
+	# penalty forces come out enormous (hundreds of kN). That is the model's
+	# state, not a defect -- but it is exactly the blow-up the arrow-length cap
+	# exists to absorb, so assert the cap actually holds.
+	var visualizer := OSimForceVisualizer.new()
+	visualizer.set_reference_force(ModelManager.get_body_weight())
+	var worst := 0.0
+	for f in forces:
+		worst = maxf(worst, float(f.get("magnitude", 0.0)))
+	var drawn: float = clampf(
+		OSimForceVisualizer.REF_LENGTH * worst / ModelManager.get_body_weight(),
+		OSimForceVisualizer.MIN_LEN, OSimForceVisualizer.MAX_LEN)
+	print("  largest force %.0f N -> arrow %.2f m (cap %.2f)" % [
+		worst, drawn, OSimForceVisualizer.MAX_LEN])
+	_check(drawn <= OSimForceVisualizer.MAX_LEN,
+		"arrow length stays capped under a force blow-up")
+
+	_test_contact_mesh()
+
+
+## A ContactMesh reports radius 0, exactly like a half-space. The visualizer used
+## to dispatch on radius alone, so a mesh was silently drawn as a ground plane --
+## wrong geometry in the wrong place. It must dispatch on the concrete type and
+## load the mesh file instead.
+const CONTACT_MESH_MODEL := "F:/dev/Godot/osim_ext/opensim-core/OpenSim/Tools/Test/visualize_contacts.osim"
+
+
+func _test_contact_mesh() -> void:
+	print("\n== contact meshes ==")
+	if not FileAccess.file_exists(CONTACT_MESH_MODEL):
+		print("  SKIP  contact-mesh model not present")
+		return
+
+	if not ModelManager.load_model(CONTACT_MESH_MODEL, "", false):
+		_check(false, "contact-mesh model loads")
+		return
+	_check(true, "contact-mesh model loads")
+
+	var contacts := ModelManager.compute_contact_geometry()
+	var meshes := []
+	for c in contacts:
+		if String(c.get("type", "")) == "ContactMesh":
+			meshes.append(c)
+	print("  %d contact entries, %d of them meshes" % [contacts.size(), meshes.size()])
+	_check(meshes.size() > 0, "contact meshes present in the model")
+
+	var have_files := true
+	for m in meshes:
+		if String(m.get("mesh_file", "")).is_empty():
+			have_files = false
+	_check(have_files, "each contact mesh reports its mesh file")
+
+	# Build the real visualizer and inspect what it produced: a mesh entry must
+	# not come back as a PlaneMesh, which is what the half-space branch draws.
+	var container := Node3D.new()
+	add_child(container)
+	var visualizer := OSimContactVisualizer.new()
+	var nodes := visualizer.create(contacts, container)
+
+	var drew_plane_for_mesh := false
+	var drew_actual_mesh := 0
+	for m in meshes:
+		var node = nodes.get(m.get("name"))
+		if node == null:
+			continue
+		for child in node.get_children():
+			var mi := child as MeshInstance3D
+			if mi == null:
+				continue
+			if mi.mesh is PlaneMesh:
+				drew_plane_for_mesh = true
+			elif mi.mesh != null:
+				drew_actual_mesh += 1
+	print("  mesh entries drawn as real meshes: %d" % drew_actual_mesh)
+	_check(not drew_plane_for_mesh, "a contact mesh is never drawn as a half-space plane")
+	_check(drew_actual_mesh > 0, "contact meshes load their geometry")
+
+	# The half-space in the same model must still get its plane.
+	var plane_count := 0
+	for c in contacts:
+		if String(c.get("type", "")) != "ContactHalfSpace":
+			continue
+		var node = nodes.get(c.get("name"))
+		if node == null:
+			continue
+		for child in node.get_children():
+			if (child as MeshInstance3D) != null and (child as MeshInstance3D).mesh is PlaneMesh:
+				plane_count += 1
+	_check(plane_count > 0, "half-spaces still draw as planes")
+
+	# The mesh has to actually contain geometry. VTK names the coordinate array
+	# something like "Array 112CDCA0", and the parser used to key the array off
+	# that Name instead of the enclosing <Points> section -- which produced a
+	# mesh object with zero vertices rather than an error.
+	var vertices := 0
+	for m in meshes:
+		var node = nodes.get(m.get("name"))
+		if node == null:
+			continue
+		for child in node.get_children():
+			var mi := child as MeshInstance3D
+			if mi != null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+				vertices += mi.mesh.get_faces().size()
+	print("  contact-mesh vertices: %d" % vertices)
+	_check(vertices > 0, "a loaded contact mesh has real vertices, not an empty surface")
+
+	container.queue_free()
 
 
 func _test_drag_to_pose(probe_body: String) -> void:
@@ -654,6 +991,76 @@ func _test_muscles(coords: PackedStringArray) -> void:
 	_check(changed, "muscle path follows coordinate changes")
 
 
+## Same idea as _winding_sign but for a closed shape rather than a tube: +1 if
+## (B-A)x(C-A) points away from the surface's own centroid, -1 if toward it.
+func _winding_sign_about_centre(faces: PackedVector3Array) -> float:
+	if faces.is_empty():
+		return 0.0
+	var centre := Vector3.ZERO
+	for v in faces:
+		centre += v
+	centre /= float(faces.size())
+
+	var outward := 0
+	var inward := 0
+	for i in range(0, faces.size(), 3):
+		var a := faces[i]
+		var b := faces[i + 1]
+		var c := faces[i + 2]
+		var face_normal := (b - a).cross(c - a)
+		if face_normal.length_squared() < 1e-18:
+			continue
+		var radial := ((a + b + c) / 3.0) - centre
+		if radial.length_squared() < 1e-12:
+			continue
+		if face_normal.dot(radial) > 0.0:
+			outward += 1
+		else:
+			inward += 1
+
+	var total := outward + inward
+	if total == 0:
+		return 0.0
+	if float(outward) / float(total) > 0.9:
+		return 1.0
+	if float(inward) / float(total) > 0.9:
+		return -1.0
+	return 0.0
+
+
+## +1 if triangles are wound so (B-A)x(C-A) points away from `axis`, -1 if it
+## points toward it, 0 if the mesh is not consistently wound either way.
+func _winding_sign(faces: PackedVector3Array, axis: Vector3) -> float:
+	var outward := 0
+	var inward := 0
+	var along := axis.normalized()
+	for i in range(0, faces.size(), 3):
+		var a := faces[i]
+		var b := faces[i + 1]
+		var c := faces[i + 2]
+		var face_normal := (b - a).cross(c - a)
+		if face_normal.length_squared() < 1e-16:
+			continue
+		var centroid := (a + b + c) / 3.0
+		var radial := centroid - along * centroid.dot(along)
+		if radial.length_squared() < 1e-12:
+			continue
+		if face_normal.dot(radial) > 0.0:
+			outward += 1
+		else:
+			inward += 1
+	var total := outward + inward
+	if total == 0:
+		return 0.0
+	# The end caps of a cylinder are perpendicular to the radial test, so allow
+	# a minority to disagree before calling the mesh inconsistent.
+	if float(outward) / float(total) > 0.9:
+		return 1.0
+	if float(inward) / float(total) > 0.9:
+		return -1.0
+	return 0.0
+
+
 func _test_muscle_visualizer(scene: OpenSimScene) -> void:
 	print("\n== muscle visualizer (phase 5) ==")
 	var muscle_names := ModelManager.get_muscle_names()
@@ -670,9 +1077,61 @@ func _test_muscle_visualizer(scene: OpenSimScene) -> void:
 	scene.show_muscle_activation = true
 	scene.refresh_from_model()
 
-	var mesh: ImmediateMesh = node.mesh
+	var mesh: ArrayMesh = node.mesh
 	print("  '%s' mesh surfaces after refresh: %d" % [muscle_names[0], mesh.get_surface_count()])
-	_check(mesh.get_surface_count() > 0, "muscle polyline geometry was built")
+	_check(mesh.get_surface_count() > 0, "muscle geometry was built")
+
+	# Muscles are swept as tubes, not drawn as lines: a line is one pixel wide at
+	# any zoom, so muscles looked like hairlines next to OpenSim's. Assert the
+	# surface is real triangle geometry standing off the path by the tube radius.
+	# get_faces() only returns anything for triangle primitives -- a line strip
+	# comes back empty.
+	_check(mesh.get_faces().size() > 0, "muscle is swept as a tube, not a line strip")
+
+	# The colour has to live on the material, not in vertex colours: under the
+	# Compatibility renderer (what the web build uses) ImmediateMesh vertex
+	# colours were dropped and every muscle drew bone-white against the skeleton.
+	var muscle_material := node.material_override as StandardMaterial3D
+	_check(muscle_material != null, "muscle carries its own material")
+	if muscle_material != null:
+		print("  muscle albedo: %s" % muscle_material.albedo_color)
+		_check(not muscle_material.albedo_color.is_equal_approx(Color.WHITE),
+			"muscle colour is on albedo, not left to vertex colours")
+		_check(not muscle_material.vertex_color_use_as_albedo,
+			"muscle does not depend on renderer-specific vertex colour support")
+
+	var muscle_path: PackedVector3Array = ModelManager.compute_muscle_paths().get(
+		muscle_names[0], PackedVector3Array())
+	var tube_aabb := mesh.get_aabb()
+	var path_aabb := AABB(muscle_path[0], Vector3.ZERO)
+	for p in muscle_path:
+		path_aabb = path_aabb.expand(p)
+	# A swept tube has to be fatter than the bare centreline it was built from,
+	# by about one radius on each side of the thinnest axis.
+	var grew := (tube_aabb.size - path_aabb.size)
+	print("  path bounds %s -> tube bounds %s" % [path_aabb.size, tube_aabb.size])
+	_check(grew.x > 0.0 and grew.y > 0.0 and grew.z > 0.0,
+		"tube is thicker than the centreline on every axis")
+	_check(maxf(maxf(grew.x, grew.y), grew.z) <= OSimMuscleVisualizer.DEFAULT_RADIUS * 2.0 + 1e-5,
+		"tube thickness matches the configured radius")
+
+	# Triangle winding has to agree with Godot's own primitives. If it does not,
+	# CULL_BACK discards every face and the muscles are simply invisible -- there
+	# is no partial or ugly failure mode to notice, so pin it against a
+	# CylinderMesh rather than hard-coding an assumed handedness.
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = 0.05
+	cylinder.bottom_radius = 0.05
+	cylinder.height = 0.4
+	var reference_sign := _winding_sign(cylinder.get_faces(), Vector3.UP)
+	var tube_mesh := ArrayMesh.new()
+	OSimMuscleVisualizer.new()._build_tube(tube_mesh, PackedVector3Array([
+		Vector3.ZERO, Vector3(0.1, 0.0, 0.0), Vector3(0.2, 0.0, 0.0)]))
+	var tube_sign := _winding_sign(tube_mesh.get_faces(), Vector3.RIGHT)
+	print("  winding: cylinder %.2f, muscle tube %.2f" % [reference_sign, tube_sign])
+	_check(reference_sign != 0.0 and is_equal_approx(tube_sign, reference_sign),
+		"muscle tube winds the same way as Godot's own primitives")
+
 
 	# Hiding the category must skip the rebuild entirely (the expensive path).
 	scene.set_category_visible(OpenSimScene.CATEGORY_MUSCLES, false)

@@ -99,15 +99,26 @@ func zoom_camera(zoom_amount):
 
 # Snap to a canonical view and frame the given bounds.
 # Presets: "front" (+Z), "side" (+X), "top" (-Y down), "iso".
+## The six orthogonal views plus an isometric, matching osim_render's set and
+## its numpad shortcuts (1 / Shift+1 front-back, 3 / Shift+3 left-right,
+## 7 / Shift+7 top-bottom) so screenshots from either tool line up.
 func apply_preset(preset: String, bounds: AABB) -> void:
 	var target := Vector3.ZERO
 	match preset:
 		"front":
 			target = Vector3.ZERO
-		"side":
+		"back":
+			target = Vector3(0.0, PI, 0.0)
+		"left":
+			target = Vector3(0.0, -PI / 2.0, 0.0)
+		"right", "side":
 			target = Vector3(0.0, PI / 2.0, 0.0)
 		"top":
+			# Nudged off the pole: looking straight down makes the up vector
+			# degenerate and the yaw undefined.
 			target = Vector3(-PI / 2.0 + 0.001, 0.0, 0.0)
+		"bottom":
+			target = Vector3(PI / 2.0 - 0.001, 0.0, 0.0)
 		"iso":
 			target = Vector3(-PI / 6.0, PI / 4.0, 0.0)
 		_:

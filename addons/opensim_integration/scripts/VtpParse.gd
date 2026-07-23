@@ -47,7 +47,6 @@ static func _parse_vtp(xml_content: String) -> Mesh:
 	var offsets_data = ""
 	var normal_data = ""
 	
-	var point_count = 0
 	var current_array_type = ""
 	var in_points = false
 	var in_polys = false
@@ -85,38 +84,39 @@ static func _parse_vtp(xml_content: String) -> Mesh:
 						print("Found PointData section")
 				"DataArray":
 					var name_attr = ""
+					var components = ""
 					for i in range(parser.get_attribute_count()):
-						if parser.get_attribute_name(i) == "Name":
+						var attr = parser.get_attribute_name(i)
+						if attr == "Name":
 							name_attr = parser.get_attribute_value(i)
 							if debug:
 								print("DataArray Name: ", name_attr)
-						elif parser.get_attribute_name(i) == "NumberOfComponents" and parser.get_attribute_value(i) == "3":
-							current_array_type = name_attr
-					
-					if in_points and current_array_type == "":
+						elif attr == "NumberOfComponents":
+							components = parser.get_attribute_value(i)
+
+					# Which array this is follows from the section it sits in,
+					# not from its Name. VTK stamps the coordinate array with a
+					# generated name ("Array 112CDCA0"); keying off that name
+					# dropped the points entirely and produced an empty mesh.
+					if in_points:
 						current_array_type = "Points"
-						for i in range(parser.get_attribute_count()):
-							if parser.get_attribute_name(i) == "NumberOfPoints":
-								point_count = parser.get_attribute_value(i).to_int()
-								if debug:
-									print("Number of points: ", point_count)
-					
-					if in_polys:
-						for i in range(parser.get_attribute_count()):
-							if parser.get_attribute_name(i) == "Name":
-								if parser.get_attribute_value(i) == "connectivity":
-									current_array_type = "connectivity"
-									if debug:
-										print("Found connectivity data")
-								elif parser.get_attribute_value(i) == "offsets":
-									current_array_type = "offsets"
-									if debug:
-										print("Found offsets data")
-					
-					if in_point_data and name_attr == "Normals":
+						if debug:
+							print("Found point coordinates (name: %s)" % name_attr)
+					elif in_polys:
+						if name_attr == "connectivity":
+							current_array_type = "connectivity"
+							if debug:
+								print("Found connectivity data")
+						elif name_attr == "offsets":
+							current_array_type = "offsets"
+							if debug:
+								print("Found offsets data")
+					elif in_point_data and name_attr == "Normals":
 						current_array_type = "Normals"
 						if debug:
 							print("Found normals data")
+					elif components == "3":
+						current_array_type = name_attr
 		
 		# Text node - collect data
 		elif node_type == XMLParser.NODE_TEXT:
@@ -245,7 +245,14 @@ static func _parse_vtp(xml_content: String) -> Mesh:
 						break
 				
 				if valid_triangle:
-					for j in range(offset_start, offset_end):
+					# Emitted back-to-front: VTK stores each polygon
+					# counter-clockwise seen from outside, which is the opposite
+					# of what Godot treats as front-facing. Kept in VTK order the
+					# whole mesh is inside-out, and CULL_BACK then discards the
+					# near wall and draws the far interior instead -- bones look
+					# see-through rather than obviously wrong, because the
+					# explicit VTP normals keep the shading plausible.
+					for j in range(offset_end - 1, offset_start - 1, -1):
 						var idx = indices[j]
 						if has_normals and idx < normals.size():
 							st.set_normal(normals[idx])
@@ -256,22 +263,24 @@ static func _parse_vtp(xml_content: String) -> Mesh:
 				# Simple fan triangulation
 				for j in range(1, poly_size - 1):
 					var idx0 = indices[offset_start]
-					var idx1 = indices[offset_start + j]
-					var idx2 = indices[offset_start + j + 1]
-					
+					# Fan corners swapped for the same reason as the triangle
+					# case above: reverse VTK's winding into Godot's.
+					var idx1 = indices[offset_start + j + 1]
+					var idx2 = indices[offset_start + j]
+
 					if idx0 >= points.size() or idx1 >= points.size() or idx2 >= points.size():
 						bad_index_count += 1
 						continue
-					
+
 					if has_normals:
 						if idx0 < normals.size():
 							st.set_normal(normals[idx0])
 						st.add_vertex(points[idx0])
-						
+
 						if idx1 < normals.size():
 							st.set_normal(normals[idx1])
 						st.add_vertex(points[idx1])
-						
+
 						if idx2 < normals.size():
 							st.set_normal(normals[idx2])
 						st.add_vertex(points[idx2])
