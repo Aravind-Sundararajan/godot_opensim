@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://bph4setestrun"]
+
+[ext_resource type="Script" path="res://addons/opensim_integration/tests/phase_test.gd" id="1_test"]
+
+[node name="PhaseTest" type="Node3D"]
+script = ExtResource("1_test")

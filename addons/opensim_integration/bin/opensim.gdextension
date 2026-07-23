@@ -1,0 +1,13 @@
+[configuration]
+
+entry_symbol = "opensim_init"
+compatibility_minimum = 4.5
+
+[libraries]
+
+macos.debug = "res://addons/opensim_integration/bin/macos/libopensim.macos.template_debug.framework/libopensim.macos.template_debug"
+macos.release = "res://addons/opensim_integration/bin/macos/libopensim.macos.template_release.framework/libopensim.macos.template_release"
+windows.debug.x86_64 = "res://addons/opensim_integration/bin/windows/libopensim.windows.template_debug.x86_64.dll"
+windows.release.x86_64 = "res://addons/opensim_integration/bin/windows/libopensim.windows.template_release.x86_64.dll"
+linux.debug.x86_64 = "res://addons/opensim_integration/bin/linux/libopensim.linux.template_debug.x86_64.so"
+linux.release.x86_64 = "res://addons/opensim_integration/bin/linux/libopensim.linux.template_release.x86_64.so"

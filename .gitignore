@@ -1,0 +1,13 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Compiled extension and the OpenSim runtime DLLs the build copies next to it.
+# The .gdextension manifest in the same folder IS tracked.
+addons/opensim_integration/bin/**/*.dll
+addons/opensim_integration/bin/**/*.so
+addons/opensim_integration/bin/**/*.dylib
+addons/opensim_integration/bin/**/*.lib
+addons/opensim_integration/bin/**/*.exp
+addons/opensim_integration/bin/**/*.pdb
+addons/opensim_integration/bin/**/dependencies_copied

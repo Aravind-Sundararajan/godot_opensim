@@ -1,0 +1,82 @@
+[gd_scene load_steps=2 format=3 uid="uid://lssbhj3fj4i"]
+
+[ext_resource type="Script" path="res://addons/opensim_integration/ui/opensim_dock.gd" id="1_6j6sf"]
+
+[node name="OpenSimDock" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+script = ExtResource("1_6j6sf")
+
+[node name="VBoxContainer" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="TitleLabel" type="Label" parent="VBoxContainer"]
+layout_mode = 2
+text = "OpenSim Integration"
+horizontal_alignment = 1
+
+[node name="HSeparator" type="HSeparator" parent="VBoxContainer"]
+layout_mode = 2
+
+[node name="ModelList" type="ItemList" parent="VBoxContainer"]
+layout_mode = 2
+size_flags_vertical = 3
+allow_reselect = true
+allow_rmb_select = true
+auto_height = true
+item_count = 1
+item_0/text = "Recent Models"
+item_0/selectable = false
+
+[node name="PathContainer" type="HBoxContainer" parent="VBoxContainer"]
+layout_mode = 2
+
+[node name="PathEdit" type="LineEdit" parent="VBoxContainer/PathContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Path to OpenSim model (.osim)"
+
+[node name="BrowseButton" type="Button" parent="VBoxContainer/PathContainer"]
+layout_mode = 2
+text = "Browse"
+
+[node name="ButtonContainer" type="HBoxContainer" parent="VBoxContainer"]
+layout_mode = 2
+alignment = 1
+
+[node name="LoadButton" type="Button" parent="VBoxContainer/ButtonContainer"]
+layout_mode = 2
+text = "Load Model"
+
+[node name="SimulationButton" type="Button" parent="VBoxContainer/ButtonContainer"]
+layout_mode = 2
+disabled = true
+text = "Run Simulation"
+
+[node name="ExportButton" type="Button" parent="VBoxContainer/ButtonContainer"]
+layout_mode = 2
+disabled = true
+text = "Export to Godot"
+
+[node name="StatusLabel" type="Label" parent="VBoxContainer"]
+layout_mode = 2
+text = "Ready"
+horizontal_alignment = 1
+
+[node name="HSeparator2" type="HSeparator" parent="VBoxContainer"]
+layout_mode = 2
+
+[node name="SettingsButton" type="Button" parent="VBoxContainer"]
+layout_mode = 2
+text = "Settings"
