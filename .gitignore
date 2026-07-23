@@ -11,3 +11,7 @@ addons/opensim_integration/bin/**/*.lib
 addons/opensim_integration/bin/**/*.exp
 addons/opensim_integration/bin/**/*.pdb
 addons/opensim_integration/bin/**/dependencies_copied
+
+# Built web side module (rebuilt locally) and runtime logs
+addons/opensim_integration/bin/**/*.wasm
+**/opensim.log

@@ -196,7 +196,9 @@ static func _create_obj(obj: String, mats: Dictionary) -> Mesh:
 						var vertices_index: PackedStringArray = map.split("/")
 						if (vertices_index[0] != "f"):
 							face["v"].append(vertices_index[0].to_int() - 1)
-							face["vt"].append(vertices_index[1].to_int() - 1)
+							# "f 1 2 3" has no vt/vn; -1 marks "absent" and is
+							# filtered when the surface is assembled below.
+							face["vt"].append(vertices_index[1].to_int() - 1 if vertices_index.size() > 1 else -1)
 							if (vertices_index.size() > 2):
 								face["vn"].append(vertices_index[2].to_int() - 1)
 					if (faces.has(mat_name)):
@@ -209,12 +211,14 @@ static func _create_obj(obj: String, mats: Dictionary) -> Mesh:
 						if (vertices_index[0] != "f"):
 							var point: Array[int] = []
 							point.append(vertices_index[0].to_int() - 1)
-							point.append(vertices_index[1].to_int() - 1)
+							point.append(vertices_index[1].to_int() - 1 if vertices_index.size() > 1 else -1)
 							if (vertices_index.size() > 2):
 								point.append(vertices_index[2].to_int()-1)
 							points.append(point)
+					# Fan triangulation: (0, i-1, i). Starting at i=2 -- the
+					# i=1 case would emit a degenerate (0, 0, 1) triangle.
 					for i in (points.size()):
-						if (i != 0):
+						if (i > 1):
 							var face = { "v":[], "vt":[], "vn":[] }
 							var point0: Array[int] = points[0]
 							var point1: Array[int] = points[i]
@@ -244,6 +248,7 @@ static func _create_obj(obj: String, mats: Dictionary) -> Mesh:
 		if (!mats.has(matgroup)):
 			mats[matgroup] = StandardMaterial3D.new()
 		st.set_material(mats[matgroup])
+		var missing_normals: bool = false
 		for face in faces[matgroup]:
 			if (face["v"].size() == 3):
 				# Vertices
@@ -258,6 +263,8 @@ static func _create_obj(obj: String, mats: Dictionary) -> Mesh:
 					fan_vn.append(normals[face["vn"][0]])
 					fan_vn.append(normals[face["vn"][2]])
 					fan_vn.append(normals[face["vn"][1]])
+				else:
+					missing_normals = true
 				
 				# Textures
 				var fan_vt: PackedVector2Array = PackedVector2Array()
@@ -268,6 +275,10 @@ static func _create_obj(obj: String, mats: Dictionary) -> Mesh:
 							var uv = uvs[f]
 							fan_vt.append(uv)
 				st.add_triangle_fan(fan_v, fan_vt, PackedColorArray(), PackedVector2Array(), fan_vn, [])
+		# Vertex-only .obj files (common in OpenSim geometry) carry no "vn"
+		# lines; without normals the mesh lights as if unshaded/black.
+		if (missing_normals):
+			st.generate_normals()
 		mesh = st.commit(mesh)
 	
 	for k in mesh.get_surface_count():

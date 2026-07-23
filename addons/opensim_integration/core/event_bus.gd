@@ -23,6 +23,11 @@ signal pose_changed(values: Dictionary, marker_error: float)
 signal pose_drag_started(body_name: String)
 signal pose_drag_ended(body_name: String)
 
+## Selection sync between the outliner, the inspector and viewport picking.
+## kind is one of "body", "joint", "marker", "muscle", "coordinate";
+## an empty name clears the selection.
+signal selection_changed(kind: String, item_name: String)
+
 ## Motion playback state.
 signal motion_loaded(info: Dictionary)
 signal playback_state_changed(playing: bool)

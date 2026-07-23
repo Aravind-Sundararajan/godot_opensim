@@ -18,12 +18,20 @@ const VALUE_WIDTH := 70
 const LOCK_WIDTH := 24
 const MOTION_TYPE_ROTATIONAL := 1
 
+## A pin was toggled via the row context menu. Pinned coordinates are meant to
+## be held fixed by IK drag-to-pose (see OSimDragPoseController.pinned_coordinates).
+signal pin_toggled(coordinate_name: String, pinned: bool)
+
 var _rows: Dictionary = {}
 ## Guards the slider -> model -> signal -> slider feedback loop.
 var _suppress_slider_signal: bool = false
+## coordinate_name -> true for rows pinned via the context menu.
+var _pinned: Dictionary = {}
 
 var _list: VBoxContainer
 var _empty_label: Label
+var _pin_menu: PopupMenu
+var _pin_menu_coord: String = ""
 
 
 func _ready() -> void:
@@ -69,6 +77,11 @@ func _build_chrome() -> void:
 	_empty_label.text = "No model loaded."
 	_list.add_child(_empty_label)
 
+	_pin_menu = PopupMenu.new()
+	_pin_menu.add_check_item("Pin during drag-to-pose")
+	_pin_menu.id_pressed.connect(_on_pin_menu_pressed)
+	add_child(_pin_menu)
+
 
 func _on_model_loaded(_info: Dictionary) -> void:
 	rebuild()
@@ -82,6 +95,7 @@ func _on_model_unloaded() -> void:
 ## Rebuild one row per coordinate from the current model.
 func rebuild() -> void:
 	_clear_rows()
+	_pinned.clear()
 
 	if not ModelManager.has_model():
 		_empty_label.visible = true
@@ -110,8 +124,12 @@ func _add_row(coord_name: String, info: Dictionary) -> Dictionary:
 	var name_label := Label.new()
 	name_label.text = coord_name
 	name_label.custom_minimum_size.x = LABEL_WIDTH
-	name_label.tooltip_text = "%s (%s)" % [coord_name, "degrees" if rotational else "metres"]
+	name_label.tooltip_text = "%s (%s) -- right-click to pin" % [
+		coord_name, "degrees" if rotational else "metres"]
 	name_label.clip_text = true
+	# Labels ignore the mouse by default; the pin menu needs the right-click.
+	name_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	name_label.gui_input.connect(_on_row_gui_input.bind(coord_name))
 	row.add_child(name_label)
 
 	var slider := HSlider.new()
@@ -140,6 +158,7 @@ func _add_row(coord_name: String, info: Dictionary) -> Dictionary:
 		"value_label": value_label,
 		"lock": lock,
 		"rotational": rotational,
+		"name_label": name_label,
 	}
 
 	slider.editable = not lock.button_pressed
@@ -163,6 +182,37 @@ func _to_model(value: float, rotational: bool) -> float:
 func _set_value_text(entry: Dictionary, display_value: float) -> void:
 	var suffix: String = "°" if entry["rotational"] else " m"
 	(entry["value_label"] as Label).text = "%.2f%s" % [display_value, suffix]
+
+
+func _on_row_gui_input(event: InputEvent, coord_name: String) -> void:
+	if event is InputEventMouseButton and event.pressed \
+			and event.button_index == MOUSE_BUTTON_RIGHT:
+		_pin_menu_coord = coord_name
+		_pin_menu.set_item_checked(0, _pinned.get(coord_name, false))
+		_pin_menu.popup(Rect2i(Vector2i(get_screen_position() + get_local_mouse_position()), Vector2i.ZERO))
+
+
+func _on_pin_menu_pressed(_id: int) -> void:
+	set_coordinate_pinned(_pin_menu_coord, not _pinned.get(_pin_menu_coord, false))
+
+
+func set_coordinate_pinned(coord_name: String, pinned: bool) -> void:
+	if pinned:
+		_pinned[coord_name] = true
+	else:
+		_pinned.erase(coord_name)
+	var entry: Dictionary = _rows.get(coord_name, {})
+	if not entry.is_empty():
+		var label := entry["name_label"] as Label
+		label.text = ("* " + coord_name) if pinned else coord_name
+	pin_toggled.emit(coord_name, pinned)
+
+
+func get_pinned_coordinates() -> PackedStringArray:
+	var result := PackedStringArray()
+	for coord_name in _pinned:
+		result.append(coord_name)
+	return result
 
 
 func _on_lock_toggled(pressed: bool, coord_name: String) -> void:

@@ -11,3 +11,9 @@ windows.debug.x86_64 = "res://addons/opensim_integration/bin/windows/libopensim.
 windows.release.x86_64 = "res://addons/opensim_integration/bin/windows/libopensim.windows.template_release.x86_64.dll"
 linux.debug.x86_64 = "res://addons/opensim_integration/bin/linux/libopensim.linux.template_debug.x86_64.so"
 linux.release.x86_64 = "res://addons/opensim_integration/bin/linux/libopensim.linux.template_release.x86_64.so"
+# Web. Note the counter-intuitive key spelling: the ABSENCE of ".threads" is
+# what selects the *nothreads* build, which is the one Godot ships dlink
+# templates for. These require custom web templates built with
+# -fwasm-exceptions -- stock templates stub out every __cxa_* symbol.
+web.debug.wasm32 = "res://addons/opensim_integration/bin/web/libopensim.web.template_debug.wasm32.nothreads.wasm"
+web.release.wasm32 = "res://addons/opensim_integration/bin/web/libopensim.web.template_release.wasm32.nothreads.wasm"

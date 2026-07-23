@@ -23,6 +23,11 @@ const CATEGORY_BODIES := "Bodies"
 const CATEGORY_JOINTS := "Joints"
 const CATEGORY_MARKERS := "Markers"
 const CATEGORY_MUSCLES := "Muscles"
+const CATEGORY_FRAMES := "Frames"
+const CATEGORY_PATH_POINTS := "Path Pts"
+const CATEGORY_CONTACTS := "Contacts"
+const CATEGORY_FORCES := "Forces"
+const CATEGORY_WRAP := "Wrap"
 
 ## When true, single-coordinate edits (sliders, scripts) refresh the scene
 ## automatically. Bulk paths -- motion playback, IK -- deliberately do not go
@@ -39,11 +44,21 @@ var _body_nodes: Dictionary = {}
 var _joint_nodes: Dictionary = {}
 var _marker_nodes: Dictionary = {}
 var _muscle_nodes: Dictionary = {}
+var _frame_nodes: Dictionary = {}
+var _path_point_nodes: Dictionary = {}
+var _contact_nodes: Dictionary = {}
+var _force_nodes: Dictionary = {}
+var _wrap_nodes: Dictionary = {}
 
 var _body_visualizer := OSimBodyVisualizer.new()
 var _joint_visualizer := OSimJointVisualizer.new()
 var _marker_visualizer := OSimMarkerVisualizer.new()
 var _muscle_visualizer := OSimMuscleVisualizer.new()
+var _frame_visualizer := OSimFrameVisualizer.new()
+var _path_point_visualizer := OSimPathPointVisualizer.new()
+var _contact_visualizer := OSimContactVisualizer.new()
+var _force_visualizer := OSimForceVisualizer.new()
+var _wrap_visualizer := OSimWrapVisualizer.new()
 
 var _built: bool = false
 
@@ -70,6 +85,10 @@ func get_body_node(body_name: String) -> Node3D:
 	return _body_nodes.get(body_name)
 
 
+func get_joint_node(joint_name: String) -> Node3D:
+	return _joint_nodes.get(joint_name)
+
+
 func get_marker_node(marker_name: String) -> Node3D:
 	return _marker_nodes.get(marker_name)
 
@@ -91,6 +110,11 @@ func build(model: GodotOpenSimModel, state: GodotSimTKState, geometry_path: Stri
 	_containers[CATEGORY_JOINTS] = _make_container(CATEGORY_JOINTS)
 	_containers[CATEGORY_MARKERS] = _make_container(CATEGORY_MARKERS)
 	_containers[CATEGORY_MUSCLES] = _make_container(CATEGORY_MUSCLES)
+	_containers[CATEGORY_FRAMES] = _make_container(CATEGORY_FRAMES)
+	_containers[CATEGORY_PATH_POINTS] = _make_container(CATEGORY_PATH_POINTS)
+	_containers[CATEGORY_CONTACTS] = _make_container(CATEGORY_CONTACTS)
+	_containers[CATEGORY_FORCES] = _make_container(CATEGORY_FORCES)
+	_containers[CATEGORY_WRAP] = _make_container(CATEGORY_WRAP)
 
 	_body_nodes = _body_visualizer.create(model, state, _containers[CATEGORY_BODIES], geometry_path)
 	_joint_nodes = _joint_visualizer.create(model, _containers[CATEGORY_JOINTS])
@@ -98,6 +122,29 @@ func build(model: GodotOpenSimModel, state: GodotSimTKState, geometry_path: Stri
 		ModelManager.get_marker_names(), _containers[CATEGORY_MARKERS])
 	_muscle_nodes = _muscle_visualizer.create(
 		ModelManager.get_muscle_names(), _containers[CATEGORY_MUSCLES])
+	_frame_nodes = _frame_visualizer.create(
+		ModelManager.get_frame_ids(), _containers[CATEGORY_FRAMES])
+	_path_point_nodes = _path_point_visualizer.create(
+		ModelManager.get_muscle_names(), _containers[CATEGORY_PATH_POINTS])
+
+	# Contact geometry and wrap surfaces are a fixed set per model, so their
+	# meshes are sized once here from the current data; forces vary per frame and
+	# share one MultiMesh created empty.
+	_contact_nodes = _contact_visualizer.create(
+		ModelManager.compute_contact_geometry(), _containers[CATEGORY_CONTACTS])
+	_force_nodes = _force_visualizer.create(null, _containers[CATEGORY_FORCES])
+	# Scale force arrows by this model's body weight (see OSimForceVisualizer).
+	_force_visualizer.set_reference_force(ModelManager.get_body_weight())
+	_wrap_nodes = _wrap_visualizer.create(
+		ModelManager.compute_wrap_objects(), _containers[CATEGORY_WRAP])
+
+	# Inspection overlays; off until asked for, so a fresh model is not
+	# cluttered. The toolbar toggles reflect these defaults.
+	_containers[CATEGORY_FRAMES].visible = false
+	_containers[CATEGORY_PATH_POINTS].visible = false
+	_containers[CATEGORY_CONTACTS].visible = false
+	_containers[CATEGORY_FORCES].visible = false
+	_containers[CATEGORY_WRAP].visible = false
 
 	_built = true
 	scene_built.emit(_body_nodes.size())
@@ -121,6 +168,11 @@ func clear() -> void:
 	_joint_nodes.clear()
 	_marker_nodes.clear()
 	_muscle_nodes.clear()
+	_frame_nodes.clear()
+	_path_point_nodes.clear()
+	_contact_nodes.clear()
+	_force_nodes.clear()
+	_wrap_nodes.clear()
 	if _built:
 		_built = false
 		scene_cleared.emit()
@@ -144,12 +196,34 @@ func apply_frame(frame: Dictionary) -> void:
 	if markers_container != null and markers_container.visible:
 		_marker_visualizer.update(_marker_nodes, frame.get("markers", {}))
 
+	var frames_container: Node3D = _containers.get(CATEGORY_FRAMES)
+	if frames_container != null and frames_container.visible:
+		_frame_visualizer.update(_frame_nodes, frame.get("frames", {}))
+
 	# Muscle paths are rebuilt geometry rather than transforms, so they are the
 	# expensive category -- only touched when actually visible.
 	var muscles_container: Node3D = _containers.get(CATEGORY_MUSCLES)
 	if muscles_container != null and muscles_container.visible:
 		_muscle_visualizer.update(
 			_muscle_nodes, frame.get("muscles", {}), frame.get("muscle_activations", {}))
+
+	# Path points read the same muscle-path data as the line above -- computed
+	# once by refresh_from_model when either category is visible.
+	var path_points_container: Node3D = _containers.get(CATEGORY_PATH_POINTS)
+	if path_points_container != null and path_points_container.visible:
+		_path_point_visualizer.update(_path_point_nodes, frame.get("muscles", {}))
+
+	var contacts_container: Node3D = _containers.get(CATEGORY_CONTACTS)
+	if contacts_container != null and contacts_container.visible:
+		_contact_visualizer.update(_contact_nodes, frame.get("contacts", []))
+
+	var forces_container: Node3D = _containers.get(CATEGORY_FORCES)
+	if forces_container != null and forces_container.visible:
+		_force_visualizer.update(_force_nodes, frame.get("forces", []))
+
+	var wrap_container: Node3D = _containers.get(CATEGORY_WRAP)
+	if wrap_container != null and wrap_container.visible:
+		_wrap_visualizer.update(_wrap_nodes, frame.get("wrap", []))
 
 
 ## Convenience: pull live data from ModelManager and apply it. Used by the slider
@@ -159,10 +233,19 @@ func refresh_from_model() -> void:
 	if not _built or not ModelManager.has_model():
 		return
 	var frame := ModelManager.compute_transforms()
-	if is_category_visible(CATEGORY_MUSCLES):
+	# Muscle paths feed both the Muscles line and the Path Pts beads, so compute
+	# them when either is visible. Activation colour is muscle-line only.
+	if is_category_visible(CATEGORY_MUSCLES) or is_category_visible(CATEGORY_PATH_POINTS):
 		frame["muscles"] = ModelManager.compute_muscle_paths()
-		if show_muscle_activation:
+		if is_category_visible(CATEGORY_MUSCLES) and show_muscle_activation:
 			frame["muscle_activations"] = ModelManager.compute_muscle_activations()
+	# Overlays backed by the render-data glue; each computed only when shown.
+	if is_category_visible(CATEGORY_CONTACTS):
+		frame["contacts"] = ModelManager.compute_contact_geometry()
+	if is_category_visible(CATEGORY_WRAP):
+		frame["wrap"] = ModelManager.compute_wrap_objects()
+	if is_category_visible(CATEGORY_FORCES):
+		frame["forces"] = ModelManager.compute_forces()
 	apply_frame(frame)
 
 

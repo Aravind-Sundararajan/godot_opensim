@@ -19,6 +19,10 @@ var camera_pivot: Vector3 = Vector3.ZERO
 var target_rotation: Vector3
 var target_distance: float
 
+# When set, camera input is suppressed while this controller drags the model --
+# otherwise a pose drag would articulate the model and spin the camera at once.
+var drag_controller: OSimDragPoseController = null
+
 func _ready():
 	# Store initial position as our zoom reference
 	current_distance = transform.origin.length()
@@ -27,17 +31,30 @@ func _ready():
 	camera_pivot = Vector3.ZERO
 
 func _process(delta):
-	# Smoothly transition to target rotation
-	rotation = rotation.lerp(target_rotation, smoothness)
-	
+	# Frame-rate independent smoothing factor (equivalent feel to the old
+	# per-frame `smoothness` at 60 fps).
+	var t = clampf(smoothness * delta * 60.0, 0.0, 1.0)
+
+	# lerp_angle, NOT Vector3.lerp: `rotation` reads back normalized to
+	# [-PI, PI] while target_rotation is unbounded, so a plain lerp takes the
+	# long way around once a drag passes half a turn and the camera spins.
+	rotation = Vector3(
+		lerp_angle(rotation.x, target_rotation.x, t),
+		lerp_angle(rotation.y, target_rotation.y, t),
+		0.0)
+
 	# Smoothly transition to target distance
-	current_distance = lerp(current_distance, target_distance, smoothness)
+	current_distance = lerp(current_distance, target_distance, t)
 	
 	# Update position based on current distance
 	var forward = -transform.basis.z.normalized()
 	transform.origin = camera_pivot + forward * -current_distance
 
 func _input(event):
+	if drag_controller != null and drag_controller.is_dragging():
+		is_rotating = false
+		return
+
 	# Handle right-click rotation
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_RIGHT:
@@ -66,13 +83,52 @@ func _input(event):
 	elif event is InputEventMouseMotion and is_rotating:
 		var delta = event.position - initial_mouse_pos
 		
-		# Calculate target rotation - no need to duplicate Vector3
+		# Keep yaw wrapped so the target never runs away from the normalized
+		# readback, and stop pitch just short of the poles -- at exactly +/-90
+		# the Euler decomposition flips and the view snaps around.
 		target_rotation = Vector3(initial_rotation.x, initial_rotation.y, initial_rotation.z)
-		target_rotation.y -= delta.x * rotation_speed
-		target_rotation.x = clamp(initial_rotation.x - delta.y * rotation_speed, -PI/2, PI/2)
+		target_rotation.y = wrapf(target_rotation.y - delta.x * rotation_speed, -PI, PI)
+		target_rotation.x = clamp(
+			initial_rotation.x - delta.y * rotation_speed, -PI / 2 + 0.01, PI / 2 - 0.01)
 		
 		get_viewport().set_input_as_handled()
 
 func zoom_camera(zoom_amount):
 	# Calculate new target distance, clamping between min and max zoom
 	target_distance = clamp(target_distance + zoom_amount, min_zoom, max_zoom)
+
+# Snap to a canonical view and frame the given bounds.
+# Presets: "front" (+Z), "side" (+X), "top" (-Y down), "iso".
+func apply_preset(preset: String, bounds: AABB) -> void:
+	var target := Vector3.ZERO
+	match preset:
+		"front":
+			target = Vector3.ZERO
+		"side":
+			target = Vector3(0.0, PI / 2.0, 0.0)
+		"top":
+			target = Vector3(-PI / 2.0 + 0.001, 0.0, 0.0)
+		"iso":
+			target = Vector3(-PI / 6.0, PI / 4.0, 0.0)
+		_:
+			push_warning("[camera] unknown preset '%s'" % preset)
+			return
+	rotation = target
+	target_rotation = target
+	frame_bounds(bounds)
+	# Snap the lerp so the preset is immediate rather than eased.
+	current_distance = target_distance
+
+
+# Frame the camera on an AABB: pivot at the centre, distance fitted to the
+# extent. Zoom limits and wheel step rescale so zoom stays usable at any
+# model size (biomech models range from ~0.5 m arms to full gait scenes).
+func frame_bounds(bounds: AABB) -> void:
+	camera_pivot = bounds.get_center()
+	var radius = bounds.size.length() * 0.5
+	if radius <= 0.0:
+		radius = 1.0
+	min_zoom = radius * 0.3
+	max_zoom = radius * 8.0
+	zoom_speed = radius * 0.2
+	target_distance = clamp(radius * 2.2, min_zoom, max_zoom)

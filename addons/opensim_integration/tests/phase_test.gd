@@ -11,7 +11,7 @@ var _loaded_info: Dictionary = {}
 ## Minimum number of assertions a complete run performs. Guards against the
 ## suite reporting PASS when a compile error or early return silently skipped
 ## whole sections -- an empty failure list is not on its own evidence of success.
-const EXPECTED_MIN_CHECKS := 75
+const EXPECTED_MIN_CHECKS := 100
 
 var _checks_run: int = 0
 
@@ -121,9 +121,245 @@ func _run() -> void:
 	_test_muscle_visualizer(scene)
 	_test_coordinate_panel(coords)
 	_test_motion(scene, probe_body)
-	# Runs last: it reloads the model with a drag rig, replacing ModelManager's
-	# current model and invalidating everything above.
+	# These two reload the model, replacing ModelManager's current model and
+	# invalidating everything above, so they run last.
 	_test_drag_to_pose(probe_body)
+	_test_app_shell()
+
+
+func _test_app_shell() -> void:
+	print("\n== app shell (GUI step 1) ==")
+
+	var packed: PackedScene = load("res://app/osim_app.tscn")
+	_check(packed != null, "app scene loads")
+	if packed == null:
+		return
+
+	var app: Control = packed.instantiate()
+	add_child(app)
+
+	var app_scene: OpenSimScene = app.get_node("%OpenSimScene")
+	_check(app_scene != null, "app contains an OpenSimScene node")
+	var empty_state: Label = app.get_node("%EmptyStateLabel")
+	_check(empty_state.visible, "empty state shown before any model is loaded")
+
+	app.load_model(ProjectSettings.globalize_path(MODEL))
+	_check(ModelManager.has_model(), "app load_model() goes through ModelManager")
+	_check(app_scene.is_built(), "app scene built after load")
+	_check(not empty_state.visible, "empty state hidden once a model is loaded")
+
+	var status: Label = app.get_node("%StatusLabel")
+	_check("arm26" in status.text, "status bar reports the loaded model")
+
+	var camera: Camera3D = app.get_node("%ModelViewer/Camera3D")
+	print("  camera pivot=%s target_distance=%.3f" % [
+		camera.camera_pivot, camera.target_distance])
+	_check(camera.camera_pivot != Vector3.ZERO, "camera framed on model bounds")
+
+	app._on_files_dropped(PackedStringArray(["not_a_model.txt"]))
+	_check("osim" in status.text, "non-.osim drop is rejected with a message")
+
+	print("\n== app coordinate panel + toggles (GUI step 2) ==")
+	var panel: OSimCoordinatePanel = app.get_node("%CoordinatePanel")
+	_check(panel != null, "app contains a coordinate panel")
+	_check(panel._rows.size() == ModelManager.get_coordinate_names().size(),
+		"panel has one row per coordinate")
+
+	var muscles_toggle: CheckButton = app.get_node("%ToggleMuscles")
+	_check(muscles_toggle.button_pressed, "muscles default to visible")
+	_check(not app_scene.show_muscle_activation, "activation defaults to off")
+
+	muscles_toggle.button_pressed = false  # emits toggled
+	_check(not app_scene.is_category_visible(OpenSimScene.CATEGORY_MUSCLES),
+		"muscles toggle hides the category")
+	muscles_toggle.button_pressed = true
+	_check(app_scene.is_category_visible(OpenSimScene.CATEGORY_MUSCLES),
+		"muscles toggle shows the category again")
+
+	var activation_toggle: CheckButton = app.get_node("%ToggleActivation")
+	activation_toggle.button_pressed = true
+	_check(app_scene.show_muscle_activation, "activation toggle drives the scene flag")
+	activation_toggle.button_pressed = false
+
+	print("\n== app transport + timeline (GUI step 3) ==")
+	var play_button: Button = app.get_node("%PlayPauseButton")
+	var slider: HSlider = app.get_node("%TimeSlider")
+	_check(play_button.disabled and not slider.editable,
+		"transport disabled before a motion is loaded")
+
+	app.load_motion(ProjectSettings.globalize_path(MOTION))
+	var player: OSimMotionPlayer = app.get_node("%MotionPlayer")
+	_check(player.get_motion() != null, "app loads a motion through the player")
+	_check(not play_button.disabled and slider.editable,
+		"transport enabled once a motion is loaded")
+	_check(slider.max_value > slider.min_value, "timeline spans the motion range")
+
+	# Scrubbing the timeline must move body nodes.
+	var probe: String = ModelManager.get_body_names()[ModelManager.get_body_names().size() - 1]
+	var body_node := app_scene.get_body_node(probe)
+	var t_before: Transform3D = body_node.transform
+	slider.value = slider.max_value  # emits value_changed -> seek
+	_check(is_equal_approx(player.get_time(), slider.max_value), "scrub seeks the player")
+	_check(not body_node.transform.is_equal_approx(t_before), "scrubbing moves body nodes")
+
+	# The readback path must not fight the scrub: playback_time_changed writes the
+	# slider back under suppression, and syncs the coordinate sliders.
+	var coord0: String = ModelManager.get_coordinate_names()[0]
+	var row_slider: HSlider = panel._rows[coord0]["slider"]
+	var expected := ModelManager.get_coordinate_value(coord0)
+	if panel._rows[coord0]["rotational"]:
+		expected = rad_to_deg(expected)
+	# Sliders quantize to their step (range/1000), so compare within one step.
+	_check(absf(row_slider.value - expected) <= row_slider.step + 0.0001,
+		"coordinate sliders track playback")
+
+	play_button.pressed.emit()
+	_check(player.is_playing(), "play button starts playback")
+	_check(play_button.text == "Pause", "play button relabels while playing")
+	player._process(0.05)
+	_check(absf(slider.value - player.get_time()) < 0.001, "timeline follows playback")
+	play_button.pressed.emit()
+	_check(not player.is_playing(), "play button pauses on second press")
+
+	print("\n== app selection: outliner, highlight, inspector (GUI step 4) ==")
+	var outliner: Tree = app.get_node("%Outliner")
+	var tree_root := outliner.get_root()
+	_check(tree_root != null and tree_root.get_child_count() == 5,
+		"outliner has five categories")
+	var bodies_category := tree_root.get_first_child()
+	_check(bodies_category.get_child_count() == ModelManager.get_body_names().size(),
+		"outliner lists every body")
+
+	var first_item := bodies_category.get_first_child()
+	first_item.select(0)  # emits item_selected -> selection_changed
+	var selected_name := first_item.get_text(0)
+	var selected_node := app_scene.get_body_node(selected_name)
+	var selected_meshes := selected_node.find_children("*", "MeshInstance3D", true, false)
+	_check(not selected_meshes.is_empty()
+		and selected_meshes[0].material_override == app._highlight_material,
+		"tree selection highlights the body in 3D")
+
+	var inspector_text: String = app.get_node("%Inspector")._content.text
+	_check(selected_name in inspector_text, "inspector shows the selected body")
+
+	# Viewport pick round-trip: a ray from in front of the model toward its
+	# centre must hit a body, and selecting that body syncs the outliner.
+	var centre := app_scene.compute_bounds().get_center()
+	var picker: OSimDragPoseController = app.get_node("%DragPoseController")
+	var hit := picker.pick_body(centre + Vector3(0, 0, 3), Vector3(0, 0, -1))
+	_check(not hit.is_empty(), "viewport ray picks a body")
+	if not hit.is_empty():
+		EventBus.selection_changed.emit("body", hit["body"])
+		var now_selected := outliner.get_selected()
+		_check(now_selected != null and now_selected.get_text(0) == hit["body"],
+			"viewport pick selects the body in the outliner")
+		var hit_meshes := app_scene.get_body_node(hit["body"]).find_children(
+			"*", "MeshInstance3D", true, false)
+		_check(not hit_meshes.is_empty()
+			and hit_meshes[0].material_override == app._highlight_material,
+			"highlight follows the new selection")
+
+	print("\n== app drag-to-pose (GUI step 5) ==")
+	_check(ModelManager.has_drag_rig(), "app loads models with a drag rig")
+
+	# Make the TextureRect -> SubViewport scaling 1:1 so synthetic event
+	# positions map directly to viewport pixels (headless containers have no
+	# layout pass, so size would otherwise be zero).
+	var container: TextureRect = app.get_node("%ViewportContainer")
+	container.size = Vector2(app.get_node("%SubViewport").size)
+
+	var reg_slider: HSlider = app.get_node("%RegWeightSlider")
+	reg_slider.value = 0.05
+	_check(is_equal_approx(ModelManager.get_pose_solver().get_regularization_weight(), 0.05),
+		"regularization slider drives the solver")
+	reg_slider.value = 0.0
+
+	var pose_toggle: CheckButton = app.get_node("%TogglePose")
+	pose_toggle.button_pressed = true
+	_check(app._pose_mode, "pose toggle enables pose mode")
+
+	var screen := camera.unproject_position(app_scene.compute_bounds().get_center())
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = screen
+	app._on_viewport_gui_input(press)
+	_check(picker.is_dragging(), "pose-mode press starts a drag")
+	_check(app._drag_sphere.visible, "drag target sphere appears")
+
+	var cam_rmb := InputEventMouseButton.new()
+	cam_rmb.button_index = MOUSE_BUTTON_RIGHT
+	cam_rmb.pressed = true
+	cam_rmb.position = screen
+	camera._input(cam_rmb)
+	_check(not camera.is_rotating, "camera ignores input while dragging")
+
+	var before_drag := ModelManager.get_coordinate_values()
+	var motion := InputEventMouseMotion.new()
+	motion.position = screen + Vector2(40, 25)
+	app._on_viewport_gui_input(motion)
+	var after_drag := ModelManager.get_coordinate_values()
+	var drag_moved := false
+	for coord_name in after_drag:
+		if not is_equal_approx(after_drag[coord_name], before_drag[coord_name]):
+			drag_moved = true
+	_check(drag_moved, "pose drag articulates coordinates via IK")
+
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.pressed = false
+	release.position = motion.position
+	app._on_viewport_gui_input(release)
+	_check(not picker.is_dragging() and not app._drag_sphere.visible,
+		"release ends the drag and hides the sphere")
+
+	var pin_coord: String = ModelManager.get_coordinate_names()[0]
+	panel.set_coordinate_pinned(pin_coord, true)
+	_check(picker.pinned_coordinates.has(pin_coord),
+		"pinned coordinate reaches the drag controller")
+	panel.set_coordinate_pinned(pin_coord, false)
+	_check(not picker.pinned_coordinates.has(pin_coord), "unpinning clears the pin")
+	pose_toggle.button_pressed = false
+
+	print("\n== obj parser: vertex-only faces ==")
+	# OpenSim geometry OBJs often write faces as "f 1 2 3" (no /vt/vn); the
+	# parser used to crash indexing the missing texture slot.
+	var obj_no_uv := "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3\nf 1 2 3 4\n"
+	var parsed: Mesh = ObjParse.load_obj_from_buffer(obj_no_uv, {})
+	_check(parsed != null and parsed.get_surface_count() > 0,
+		"vertex-only .obj parses into a mesh")
+	if parsed != null and parsed.get_surface_count() > 0:
+		var arrays := parsed.surface_get_arrays(0)
+		_check(arrays[Mesh.ARRAY_VERTEX].size() == 9,
+			"tri + quad triangulate to 3 faces")
+		var parsed_normals = arrays[Mesh.ARRAY_NORMAL]
+		var normals_ok: bool = parsed_normals != null \
+			and parsed_normals.size() == arrays[Mesh.ARRAY_VERTEX].size()
+		if normals_ok:
+			for n in parsed_normals:
+				if n.length() < 0.9:
+					normals_ok = false
+		_check(normals_ok, "missing normals are generated for shading")
+
+	print("\n== app polish: presets, persistence (GUI step 6) ==")
+	app._on_view_preset(1)  # side
+	_check(camera.rotation.is_equal_approx(Vector3(0.0, PI / 2.0, 0.0)),
+		"side preset orients the camera")
+	_check(camera.camera_pivot.is_equal_approx(app_scene.compute_bounds().get_center()),
+		"preset frames the model bounds")
+	app._on_view_preset(0)  # front
+
+	app._save_settings()
+	var config := ConfigFile.new()
+	_check(config.load("user://osim_app.cfg") == OK, "settings file written")
+	_check(config.get_value("paths", "last_model", "") == ProjectSettings.globalize_path(MODEL),
+		"last model path persisted")
+	var geometry_edit: LineEdit = app.get_node("%GeometryPathEdit")
+	geometry_edit.text = "changed_by_test"
+	app._load_settings()
+	_check(geometry_edit.text != "changed_by_test", "settings restore overwrites the fields")
+
+	app.queue_free()
 
 
 func _test_drag_to_pose(probe_body: String) -> void:

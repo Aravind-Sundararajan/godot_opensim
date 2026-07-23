@@ -15,7 +15,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="godot_osim"
-run/main_scene="res://addons/opensim_integration/examples/model_viewer_example.tscn"
+run/main_scene="res://app/osim_app.tscn"
 config/features=PackedStringArray("4.6", "Forward Plus")
 config/icon="res://icon.svg"
 
@@ -23,6 +23,11 @@ config/icon="res://icon.svg"
 
 EventBus="*res://addons/opensim_integration/core/event_bus.gd"
 ModelManager="*res://addons/opensim_integration/core/model_manager.gd"
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
 
 [dotnet]
 

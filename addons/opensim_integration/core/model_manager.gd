@@ -22,6 +22,10 @@ var _bodies: Dictionary = {}
 var _coordinates: Dictionary = {}
 ## joint_name -> GodotOpenSimFrame (the joint's child frame).
 var _joint_frames: Dictionary = {}
+## Coordinate frames to visualise: joint parent/child frames and body origins.
+## frame_id -> component ref exposing getTransformInGround (Frame or Body).
+var _frames: Dictionary = {}
+var _frame_ids: PackedStringArray = PackedStringArray()
 ## marker_name -> GodotOpenSimMarker.
 var _markers: Dictionary = {}
 var _marker_names: PackedStringArray = PackedStringArray()
@@ -93,7 +97,13 @@ func load_model(osim_path: String, geometry_path: String = "", with_drag_rig: bo
 		_fail(osim_path, "File not found: %s" % osim_path)
 		return false
 
-	var model := GodotOpenSimModel.create_from_osim_file(osim_path)
+	# OpenSim parses the file with its own C++ reader, which sees the real
+	# (OS / Emscripten) filesystem, not Godot's res://-user:// VFS. globalize
+	# converts a VFS path to the real path the reader can open; it is a no-op
+	# on an already-absolute path, so the desktop native-dialog flow is
+	# unchanged. On web this is what lets an uploaded user:// model load.
+	var real_path := ProjectSettings.globalize_path(osim_path)
+	var model := GodotOpenSimModel.create_from_osim_file(real_path)
 	if model == null:
 		_fail(osim_path, "OpenSim could not parse the model file")
 		return false
@@ -118,6 +128,7 @@ func load_model(osim_path: String, geometry_path: String = "", with_drag_rig: bo
 	_cache_bodies()
 	_cache_coordinates()
 	_cache_joint_frames()
+	_cache_frames()
 	_cache_markers()
 	_muscle_names = _model.getMuscleNames()
 
@@ -149,6 +160,8 @@ func unload_model() -> void:
 	_bodies.clear()
 	_coordinates.clear()
 	_joint_frames.clear()
+	_frames.clear()
+	_frame_ids = PackedStringArray()
 	_markers.clear()
 	_body_names = PackedStringArray()
 	_coordinate_names = PackedStringArray()
@@ -205,6 +218,42 @@ func _cache_joint_frames() -> void:
 		var joint_name := joint.getName()
 		_joint_frames[joint_name] = child_frame
 		_joint_names.append(joint_name)
+
+
+## Cache the frames drawn by the frame visualizer: each joint's parent and child
+## PhysicalOffsetFrame, plus every body's own frame (its origin). Bodies and
+## Frames both expose getTransformInGround, so they share one dict. The
+## parenthesised suffix on each id is what the visualizer reads to colour the
+## centre dot -- keep it in sync with OSimFrameVisualizer.KIND_COLORS.
+##
+## Requires _cache_bodies() to have populated _body_names first.
+func _cache_frames() -> void:
+	_frames.clear()
+	_frame_ids = PackedStringArray()
+	var joint_set := _model.getJointSet()
+	for i in range(joint_set.getSize()):
+		var joint := joint_set.get_by_index(i)
+		if joint == null:
+			continue
+		var jname := joint.getName()
+		var parent_frame := joint.getParentFrame()
+		if parent_frame != null:
+			var pid := "%s (parent)" % jname
+			_frames[pid] = parent_frame
+			_frame_ids.append(pid)
+		var child_frame := joint.getChildFrame()
+		if child_frame != null:
+			var cid := "%s (child)" % jname
+			_frames[cid] = child_frame
+			_frame_ids.append(cid)
+	for body_name in _body_names:
+		var oid := "%s (origin)" % body_name
+		_frames[oid] = _bodies[body_name]
+		_frame_ids.append(oid)
+
+
+func get_frame_ids() -> PackedStringArray:
+	return _frame_ids
 
 
 func _cache_markers() -> void:
@@ -364,7 +413,13 @@ func compute_transforms() -> Dictionary:
 		markers[marker_name] = Transform3D(
 			Basis.IDENTITY, _markers[marker_name].getLocationInGround(_state))
 
-	return {"bodies": bodies, "joints": joints, "markers": markers}
+	# Coordinate frames (joint parent/child + body origins). Full transforms --
+	# the orientation is the whole point, so the visualizer can draw axes.
+	var frames := {}
+	for frame_id in _frame_ids:
+		frames[frame_id] = _frames[frame_id].getTransformInGround(_state)
+
+	return {"bodies": bodies, "joints": joints, "markers": markers, "frames": frames}
 
 
 func get_muscle_names() -> PackedStringArray:
@@ -431,6 +486,49 @@ func compute_muscle_activations() -> Dictionary:
 ## Convenience for callers that only need body poses.
 func compute_body_transforms() -> Dictionary:
 	return compute_transforms().get("bodies", {})
+
+
+## Model weight in newtons (total mass x g), used as the reference that scales
+## force arrows -- gait ground reactions are ~1-2 of these. 0 if no model.
+func get_body_weight() -> float:
+	if _model == null or _state == null:
+		return 0.0
+	return _model.getTotalMass(_state) * 9.80665
+
+
+## Render data for contact geometry, forces and wrap objects. Each delegates to
+## the hand-written GodotOpenSimRenderData glue, which does the concrete-type
+## downcasts (ContactSphere radius, WrapCylinder dimensions) and record-label
+## parsing that the generated wrappers cannot express. All are on-demand: the
+## scene only calls them when the matching overlay category is visible.
+##
+## Contact geometry and wrap objects: Array of
+##   { name, type, transform:Transform3D, radius/length/dimensions }.
+func compute_contact_geometry() -> Array:
+	if _model == null or _state == null:
+		return []
+	if not _position_realized:
+		realize_position()
+	return GodotOpenSimRenderData.get_contact_geometry(_model, _state)
+
+
+func compute_wrap_objects() -> Array:
+	if _model == null or _state == null:
+		return []
+	if not _position_realized:
+		realize_position()
+	return GodotOpenSimRenderData.get_wrap_objects(_model, _state)
+
+
+## Forces: Array of { name, point:Vector3, vector:Vector3, magnitude:float } in
+## ground. Realizes to Dynamics internally, so this is a heavier query -- only
+## called when the Forces category is visible.
+func compute_forces() -> Array:
+	if _model == null or _state == null:
+		return []
+	if not _position_realized:
+		realize_position()
+	return GodotOpenSimRenderData.get_forces(_model, _state)
 
 
 # --- helpers -----------------------------------------------------------------

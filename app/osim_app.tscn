@@ -1,0 +1,330 @@
+[gd_scene load_steps=11 format=3 uid="uid://dqx0f5o8y4m2a"]
+
+[ext_resource type="Script" path="res://app/osim_app.gd" id="1_app"]
+[ext_resource type="Script" path="res://addons/opensim_integration/scripts/viewport_input_handler.gd" id="2_vih"]
+[ext_resource type="PackedScene" uid="uid://b7pfp58jx3j0c" path="res://addons/opensim_integration/ui/model_viewer.tscn" id="3_mv"]
+[ext_resource type="Script" path="res://addons/opensim_integration/core/opensim_scene.gd" id="4_oss"]
+[ext_resource type="Script" path="res://addons/opensim_integration/ui/coordinate_panel.gd" id="5_cp"]
+[ext_resource type="Script" path="res://addons/opensim_integration/core/motion_player.gd" id="6_mp"]
+[ext_resource type="Script" path="res://app/outliner.gd" id="7_outl"]
+[ext_resource type="Script" path="res://app/inspector_panel.gd" id="8_insp"]
+[ext_resource type="Script" path="res://addons/opensim_integration/core/drag_pose_controller.gd" id="9_dpc"]
+
+[sub_resource type="ViewportTexture" id="ViewportTexture_app"]
+viewport_path = NodePath("Main/Splits/CenterSplit/ViewportContainer/SubViewport")
+
+[node name="OsimApp" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_app")
+
+[node name="ModelFileDialog" type="FileDialog" parent="."]
+unique_name_in_owner = true
+title = "Open an OpenSim Model"
+initial_position = 2
+size = Vector2i(800, 600)
+ok_button_text = "Open"
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.osim ; OpenSim Models")
+
+[node name="GeometryDirDialog" type="FileDialog" parent="."]
+unique_name_in_owner = true
+title = "Select Geometry Folder"
+initial_position = 2
+size = Vector2i(800, 600)
+ok_button_text = "Select"
+file_mode = 2
+access = 2
+
+[node name="MotionFileDialog" type="FileDialog" parent="."]
+unique_name_in_owner = true
+title = "Open a Motion File"
+initial_position = 2
+size = Vector2i(800, 600)
+ok_button_text = "Open"
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.mot, *.sto ; Motion Files")
+
+[node name="MotionPlayer" type="Node" parent="."]
+unique_name_in_owner = true
+script = ExtResource("6_mp")
+
+[node name="DragPoseController" type="Node" parent="."]
+unique_name_in_owner = true
+script = ExtResource("9_dpc")
+
+[node name="Main" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="ActionBar" type="HBoxContainer" parent="Main"]
+layout_mode = 2
+
+[node name="OpenButton" type="Button" parent="Main/ActionBar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Open Model..."
+
+[node name="OpenMotionButton" type="Button" parent="Main/ActionBar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Open Motion..."
+
+[node name="ModelPathEdit" type="LineEdit" parent="Main/ActionBar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Path to OpenSim model (.osim)"
+editable = false
+
+[node name="GeometryBrowseButton" type="Button" parent="Main/ActionBar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Geometry..."
+
+[node name="GeometryPathEdit" type="LineEdit" parent="Main/ActionBar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Geometry folder (blank = auto-detect)"
+
+[node name="VSeparator" type="VSeparator" parent="Main/ActionBar"]
+layout_mode = 2
+
+[node name="ViewMenu" type="MenuButton" parent="Main/ActionBar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "View"
+
+[node name="VSeparator2" type="VSeparator" parent="Main/ActionBar"]
+layout_mode = 2
+
+[node name="TogglePose" type="CheckButton" parent="Main/ActionBar"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Drag-to-pose: left-drag a body to articulate the model with IK. Right-click a coordinate row to pin it."
+text = "Pose"
+
+[node name="RegLabel" type="Label" parent="Main/ActionBar"]
+layout_mode = 2
+tooltip_text = "IK regularization: 0 = exact tracking, higher = smoother but less accurate"
+text = "IK reg"
+
+[node name="RegWeightSlider" type="HSlider" parent="Main/ActionBar"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(90, 0)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "IK regularization: 0 = exact tracking, higher = smoother but less accurate"
+max_value = 0.1
+step = 0.005
+value = 0.01
+
+[node name="DisplayBar" type="HBoxContainer" parent="Main"]
+layout_mode = 2
+
+[node name="DisplayLabel" type="Label" parent="Main/DisplayBar"]
+layout_mode = 2
+text = "Show:"
+
+[node name="ToggleBodies" type="CheckButton" parent="Main/DisplayBar"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Bodies"
+
+[node name="ToggleJoints" type="CheckButton" parent="Main/DisplayBar"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Joints"
+
+[node name="ToggleMarkers" type="CheckButton" parent="Main/DisplayBar"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Markers"
+
+[node name="ToggleMuscles" type="CheckButton" parent="Main/DisplayBar"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Muscles"
+
+[node name="ToggleFrames" type="CheckButton" parent="Main/DisplayBar"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Show coordinate frames: joint parent (orange) / child (cyan) frames and body origins (white), as RGB axis triads."
+text = "Frames"
+
+[node name="TogglePathPoints" type="CheckButton" parent="Main/DisplayBar"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Show muscle path points (via points and wrap points) as beads along each muscle path."
+text = "Path Pts"
+
+[node name="ToggleWrap" type="CheckButton" parent="Main/DisplayBar"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Show muscle wrapping surfaces (cylinders, spheres, ellipsoids) as translucent shapes."
+text = "Wrap"
+
+[node name="ToggleContacts" type="CheckButton" parent="Main/DisplayBar"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Show contact geometry: contact spheres and half-space planes used for contact forces."
+text = "Contacts"
+
+[node name="ToggleForces" type="CheckButton" parent="Main/DisplayBar"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Show forces as arrows at their application point (requires a Dynamics realize per frame -- costs performance)."
+text = "Forces"
+
+[node name="ToggleActivation" type="CheckButton" parent="Main/DisplayBar"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Colour muscles by activation (requires a Dynamics realize per frame -- costs performance)"
+text = "Activation"
+
+[node name="Splits" type="HSplitContainer" parent="Main"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+split_offset = 200
+
+[node name="LeftDock" type="PanelContainer" parent="Main/Splits"]
+custom_minimum_size = Vector2(160, 0)
+layout_mode = 2
+
+[node name="Outliner" type="Tree" parent="Main/Splits/LeftDock"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("7_outl")
+
+[node name="CenterSplit" type="HSplitContainer" parent="Main/Splits"]
+unique_name_in_owner = true
+layout_mode = 2
+split_offset = -280
+
+[node name="ViewportContainer" type="TextureRect" parent="Main/Splits/CenterSplit"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 0
+texture = SubResource("ViewportTexture_app")
+expand_mode = 1
+stretch_mode = 5
+script = ExtResource("2_vih")
+
+[node name="SubViewport" type="SubViewport" parent="Main/Splits/CenterSplit/ViewportContainer"]
+unique_name_in_owner = true
+handle_input_locally = false
+size = Vector2i(1152, 648)
+render_target_update_mode = 4
+
+[node name="ModelViewer" parent="Main/Splits/CenterSplit/ViewportContainer/SubViewport" instance=ExtResource("3_mv")]
+unique_name_in_owner = true
+
+[node name="EmptyStateLabel" type="Label" parent="Main/Splits/CenterSplit/ViewportContainer"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+text = "Open a .osim model to begin
+(Open Model..., or drag and drop the file here)"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="OpenSimScene" type="Node3D" parent="Main/Splits/CenterSplit/ViewportContainer/SubViewport"]
+unique_name_in_owner = true
+script = ExtResource("4_oss")
+
+[node name="RightDock" type="PanelContainer" parent="Main/Splits/CenterSplit"]
+custom_minimum_size = Vector2(280, 0)
+layout_mode = 2
+
+[node name="RightSplit" type="VSplitContainer" parent="Main/Splits/CenterSplit/RightDock"]
+unique_name_in_owner = true
+layout_mode = 2
+split_offset = 380
+
+[node name="CoordinatePanel" type="Control" parent="Main/Splits/CenterSplit/RightDock/RightSplit"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+script = ExtResource("5_cp")
+
+[node name="Inspector" type="VBoxContainer" parent="Main/Splits/CenterSplit/RightDock/RightSplit"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 140)
+layout_mode = 2
+script = ExtResource("8_insp")
+
+[node name="TransportBar" type="HBoxContainer" parent="Main"]
+layout_mode = 2
+
+[node name="PlayPauseButton" type="Button" parent="Main/TransportBar"]
+unique_name_in_owner = true
+layout_mode = 2
+disabled = true
+text = "Play"
+
+[node name="StopButton" type="Button" parent="Main/TransportBar"]
+unique_name_in_owner = true
+layout_mode = 2
+disabled = true
+text = "Stop"
+
+[node name="TimeSlider" type="HSlider" parent="Main/TransportBar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+editable = false
+step = 0.001
+
+[node name="SpeedSpinBox" type="SpinBox" parent="Main/TransportBar"]
+unique_name_in_owner = true
+layout_mode = 2
+min_value = 0.1
+max_value = 4.0
+step = 0.1
+value = 1.0
+suffix = "x"
+
+[node name="LoopCheckBox" type="CheckBox" parent="Main/TransportBar"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Loop"
+
+[node name="TimeLabel" type="Label" parent="Main/TransportBar"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+horizontal_alignment = 2
+text = "no motion"
+
+[node name="StatusBar" type="HBoxContainer" parent="Main"]
+layout_mode = 2
+
+[node name="StatusLabel" type="Label" parent="Main/StatusBar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Ready"
