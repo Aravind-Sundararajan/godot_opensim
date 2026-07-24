@@ -936,15 +936,15 @@ func _test_contact_overlays() -> void:
 	print("  forces: %d entries %s" % [forces.size(), str(forces.map(func(f): return f.get("name")))])
 	_check(forces.size() > 0, "contact forces extracted")
 
-	# Each foot carries two contact spheres (heel + front). Drawn per-sphere they
-	# make two half-length arrows where the GRF overlay makes one, reading as "too
-	# small". The glue now sums SmoothSphere forces per body, so this model draws
-	# one arrow per foot, named for the calcn body rather than per contact force.
+	# One arrow per SmoothSphereHalfSpaceForce, matching the SimTK visualizer and
+	# osim_render (each force is a single sphere -- no repeated-resultant problem
+	# to collapse, unlike Hunt-Crossley). So this model draws an arrow per contact
+	# force, named for the force, not merged per foot body.
 	var force_names := forces.map(func(f): return String(f.get("name", "")))
-	_check(force_names.has("calcn_r") and force_names.has("calcn_l"),
-		"SmoothSphere contact forces are aggregated per foot body")
-	_check(not force_names.has("contactHeel_r"),
-		"individual contact spheres are not drawn as separate arrows")
+	_check(force_names.has("contactHeel_r") and force_names.has("contactFront_r"),
+		"each SmoothSphere force draws its own arrow (SimTK / osim_render convention)")
+	_check(not force_names.has("calcn_r"),
+		"SmoothSphere forces are not merged per body")
 
 	var forces_ok := true
 	for f in forces:
