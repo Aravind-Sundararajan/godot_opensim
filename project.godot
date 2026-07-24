@@ -37,6 +37,10 @@ project/assembly_name="godot_osim"
 
 enabled=PackedStringArray("res://addons/opensim_integration/plugin.cfg")
 
+[gui]
+
+theme/custom="res://app/theme/osim_theme.tres"
+
 [opensim_integration]
 
 settings/executable_path=""
