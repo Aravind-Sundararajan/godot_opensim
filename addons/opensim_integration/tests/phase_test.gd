@@ -244,6 +244,20 @@ func _test_app_shell() -> void:
 	_check(ascii_labels, "category labels are plain ASCII, renderable on web")
 	_check(has_state_icon, "category state is shown by a generated icon")
 
+	# Forces discover their items per frame, so the list is empty at load. It
+	# must stay togglable anyway -- disabling it there is the catch-22 that left
+	# Forces permanently greyed out (you cannot show it to populate it). Arm26
+	# carries no forces at all, so this is the worst case: still not disabled.
+	var forces_menu: OSimCategoryMenu = app._category_menus[OpenSimScene.CATEGORY_FORCES]
+	_check(forces_menu.lazy_items, "the Forces category is marked lazily-populated")
+	_check(not forces_menu.disabled,
+		"Forces stays togglable with an empty item list, not permanently disabled")
+	# A genuinely-empty, non-lazy category is still disabled -- Arm26 has no
+	# contact geometry, so its Contacts button correctly greys out.
+	var contacts_menu: OSimCategoryMenu = app._category_menus[OpenSimScene.CATEGORY_CONTACTS]
+	_check(contacts_menu.disabled,
+		"an empty non-lazy category is still disabled, so the flag is targeted")
+
 	# Natural sort: muscle2 must come before muscle10, not after it.
 	_check(OSimCategoryMenu._natural_less("muscle2", "muscle10"),
 		"dropdown sorts numbered items naturally")

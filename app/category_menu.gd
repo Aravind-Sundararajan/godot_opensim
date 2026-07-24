@@ -23,6 +23,14 @@ const ID_ITEM_BASE := 10
 
 var category := ""
 
+## Forces discover their items only after the category has been shown and a
+## frame computed (the item list is the per-frame force records, not something
+## known at build). For such a category an empty list must NOT disable the
+## button -- otherwise it can never be turned on to populate itself, which is the
+## catch-22 that left Forces permanently greyed out. The dropdown refreshes its
+## items when it opens (see the app wiring its about_to_popup).
+var lazy_items := false
+
 var _items: PackedStringArray = PackedStringArray()
 var _hidden: Dictionary = {}
 var _category_visible := true
@@ -87,9 +95,12 @@ func _rebuild_popup() -> void:
 	popup.clear()
 
 	if _items.is_empty():
-		popup.add_item("No items")
+		# A lazily-populated category stays clickable so it can be toggled on;
+		# a genuinely empty one (a model with no muscles, say) is disabled to
+		# show there is nothing to see.
+		popup.add_item("Toggle on to populate" if lazy_items else "No items")
 		popup.set_item_disabled(popup.get_item_count() - 1, true)
-		disabled = true
+		disabled = not lazy_items
 		return
 	disabled = false
 

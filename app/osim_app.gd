@@ -184,10 +184,23 @@ func _ready() -> void:
 	}
 	for toggle in category_toggles:
 		var menu := toggle as OSimCategoryMenu
-		menu.setup(category_toggles[toggle], menu.text)
+		var cat: String = category_toggles[toggle]
+		# Forces are discovered per frame, so their list is empty until the
+		# category is shown -- which the empty-list disable used to make
+		# impossible, leaving Forces permanently greyed out. Set before setup()
+		# so its first _rebuild_popup keeps the button live.
+		menu.lazy_items = cat == OpenSimScene.CATEGORY_FORCES
+		menu.setup(cat, menu.text)
 		menu.category_toggled.connect(_on_category_toggled_by_menu)
 		menu.item_toggled.connect(_on_item_toggled)
-		_category_menus[category_toggles[toggle]] = menu
+		_category_menus[cat] = menu
+
+	# Pull a fresh force list each time the Forces dropdown opens, so it lists
+	# whatever forces are active right now rather than a build-time snapshot.
+	var forces_menu: OSimCategoryMenu = _category_menus[OpenSimScene.CATEGORY_FORCES]
+	forces_menu.get_popup().about_to_popup.connect(func():
+		forces_menu.set_items(_scene.get_item_names(OpenSimScene.CATEGORY_FORCES)))
+
 	_toggle_activation.toggled.connect(_on_activation_toggled)
 	_model_dialog.file_selected.connect(load_model)
 	_geometry_dialog.dir_selected.connect(_on_geometry_dir_selected)
