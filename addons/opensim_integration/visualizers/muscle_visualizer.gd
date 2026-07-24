@@ -24,9 +24,16 @@ class_name OSimMuscleVisualizer
 ## along the arc. Straight segments between via points are a good approximation
 ## until a muscle wraps sharply.
 
-## Colour ramp from resting to fully activated.
+## Anatomical colour when activation colouring is OFF -- a plain muscle red.
 const COLOR_RESTING := Color(0.55, 0.13, 0.16)
-const COLOR_ACTIVE := Color(1.0, 0.24, 0.24)
+
+## When activation colouring is ON, muscles are tinted by a turbo ramp, the
+## convention OpenSim users expect: cool (blue) for a slack muscle, warm
+## (yellow) for a fully activated one. Activation in [0, 1] is remapped into the
+## blue->cyan->green->yellow span of turbo (its top end runs on to dark red,
+## which reads as "unlit" rather than "active", so it is left off).
+const TURBO_LOW := 0.10
+const TURBO_HIGH := 0.72
 
 ## Tube cross-section, in metres. osim_render defaults vtkTubeFilter to 0.005,
 ## but a world-space 0.005 reads noticeably thinner than OpenSim's constant 4-px
@@ -105,12 +112,36 @@ func update(nodes: Dictionary, paths: Dictionary, activations: Dictionary = {}) 
 		if points.size() < 2:
 			continue
 
-		var activation: float = clampf(float(activations.get(muscle_name, 0.0)), 0.0, 1.0)
+		# `activations` is populated only when the Activation toggle is on (the
+		# scene skips the Dynamics realize otherwise). No entry -> colouring is
+		# off -> plain anatomical red. An entry -> tint by the turbo ramp.
 		var material := instance.material_override as StandardMaterial3D
 		if material != null:
-			material.albedo_color = COLOR_RESTING.lerp(COLOR_ACTIVE, activation)
+			if activations.has(muscle_name):
+				var activation: float = clampf(float(activations[muscle_name]), 0.0, 1.0)
+				material.albedo_color = _turbo(lerpf(TURBO_LOW, TURBO_HIGH, activation))
+			else:
+				material.albedo_color = COLOR_RESTING
 
 		_build_tube(mesh, _drop_repeats(points))
+
+
+## The Google "turbo" colormap, via its standard degree-5 polynomial fit (Anton
+## Mikhailov). `t` in [0, 1] -> blue -> cyan -> green -> yellow -> red. Compact
+## and allocation-free, so it is fine to call once per muscle per frame.
+static func _turbo(t: float) -> Color:
+	t = clampf(t, 0.0, 1.0)
+	var t2 := t * t
+	var t3 := t2 * t
+	var t4 := t3 * t
+	var t5 := t4 * t
+	var r := 0.13572138 + 4.61539260 * t - 42.66032258 * t2 \
+		+ 132.13108234 * t3 - 152.94239396 * t4 + 59.28637943 * t5
+	var g := 0.09140261 + 2.19418839 * t + 4.84296658 * t2 \
+		- 14.18503333 * t3 + 4.27729857 * t4 + 2.82956604 * t5
+	var b := 0.10667330 + 12.64194608 * t - 60.58204836 * t2 \
+		+ 110.36276771 * t3 - 89.90310912 * t4 + 27.34824973 * t5
+	return Color(clampf(r, 0.0, 1.0), clampf(g, 0.0, 1.0), clampf(b, 0.0, 1.0))
 
 
 ## Sweep a tube of `tube_radius` along the polyline into one indexed surface.

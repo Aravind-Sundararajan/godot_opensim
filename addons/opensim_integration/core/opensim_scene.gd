@@ -28,6 +28,8 @@ const CATEGORY_PATH_POINTS := "Path Pts"
 const CATEGORY_CONTACTS := "Contacts"
 const CATEGORY_FORCES := "Forces"
 const CATEGORY_WRAP := "Wrap"
+const CATEGORY_MASS_CENTERS := "Mass Ctrs"
+const CATEGORY_GROUND_REACTIONS := "Ground Rxn"
 
 ## When true, single-coordinate edits (sliders, scripts) refresh the scene
 ## automatically. Bulk paths -- motion playback, IK -- deliberately do not go
@@ -49,6 +51,8 @@ var _path_point_nodes: Dictionary = {}
 var _contact_nodes: Dictionary = {}
 var _force_nodes: Dictionary = {}
 var _wrap_nodes: Dictionary = {}
+var _mass_center_nodes: Dictionary = {}
+var _ground_reaction_nodes: Dictionary = {}
 
 var _body_visualizer := OSimBodyVisualizer.new()
 var _joint_visualizer := OSimJointVisualizer.new()
@@ -59,6 +63,12 @@ var _path_point_visualizer := OSimPathPointVisualizer.new()
 var _contact_visualizer := OSimContactVisualizer.new()
 var _force_visualizer := OSimForceVisualizer.new()
 var _wrap_visualizer := OSimWrapVisualizer.new()
+var _mass_center_visualizer := OSimMassCenterVisualizer.new()
+## A second arrow visualizer: measured ground reactions, drawn amber so they are
+## tellable apart from the green forces the model computes for itself.
+var _ground_reaction_visualizer := OSimForceVisualizer.new()
+
+const GROUND_REACTION_COLOR := Color(1.0, 0.62, 0.15)
 
 var _built: bool = false
 
@@ -115,6 +125,8 @@ func build(model: GodotOpenSimModel, state: GodotSimTKState, geometry_path: Stri
 	_containers[CATEGORY_CONTACTS] = _make_container(CATEGORY_CONTACTS)
 	_containers[CATEGORY_FORCES] = _make_container(CATEGORY_FORCES)
 	_containers[CATEGORY_WRAP] = _make_container(CATEGORY_WRAP)
+	_containers[CATEGORY_MASS_CENTERS] = _make_container(CATEGORY_MASS_CENTERS)
+	_containers[CATEGORY_GROUND_REACTIONS] = _make_container(CATEGORY_GROUND_REACTIONS)
 
 	_body_nodes = _body_visualizer.create(model, state, _containers[CATEGORY_BODIES], geometry_path)
 	_joint_nodes = _joint_visualizer.create(model, _containers[CATEGORY_JOINTS])
@@ -137,6 +149,12 @@ func build(model: GodotOpenSimModel, state: GodotSimTKState, geometry_path: Stri
 	_force_visualizer.set_reference_force(ModelManager.get_body_weight())
 	_wrap_nodes = _wrap_visualizer.create(
 		ModelManager.compute_wrap_objects(), _containers[CATEGORY_WRAP])
+	_mass_center_nodes = _mass_center_visualizer.create(
+		ModelManager.get_body_names(), _containers[CATEGORY_MASS_CENTERS])
+	_ground_reaction_nodes = _ground_reaction_visualizer.create(
+		null, _containers[CATEGORY_GROUND_REACTIONS])
+	_ground_reaction_visualizer.set_color(GROUND_REACTION_COLOR)
+	_ground_reaction_visualizer.set_reference_force(ModelManager.get_body_weight())
 
 	# Inspection overlays; off until asked for, so a fresh model is not
 	# cluttered. The toolbar toggles reflect these defaults.
@@ -145,6 +163,8 @@ func build(model: GodotOpenSimModel, state: GodotSimTKState, geometry_path: Stri
 	_containers[CATEGORY_CONTACTS].visible = false
 	_containers[CATEGORY_FORCES].visible = false
 	_containers[CATEGORY_WRAP].visible = false
+	_containers[CATEGORY_MASS_CENTERS].visible = false
+	_containers[CATEGORY_GROUND_REACTIONS].visible = false
 
 	_built = true
 	scene_built.emit(_body_nodes.size())
@@ -178,6 +198,10 @@ func clear() -> void:
 	_contact_nodes.clear()
 	_force_nodes.clear()
 	_wrap_nodes.clear()
+	_mass_center_nodes.clear()
+	_ground_reaction_nodes.clear()
+	# The captured albedos belong to nodes that no longer exist.
+	_base_albedo.clear()
 	if _built:
 		_built = false
 		scene_cleared.emit()
@@ -230,6 +254,15 @@ func apply_frame(frame: Dictionary) -> void:
 	if wrap_container != null and wrap_container.visible:
 		_wrap_visualizer.update(_wrap_nodes, frame.get("wrap", []))
 
+	var mass_centers_container: Node3D = _containers.get(CATEGORY_MASS_CENTERS)
+	if mass_centers_container != null and mass_centers_container.visible:
+		_mass_center_visualizer.update(_mass_center_nodes, frame.get("mass_centers", {}))
+
+	var grf_container: Node3D = _containers.get(CATEGORY_GROUND_REACTIONS)
+	if grf_container != null and grf_container.visible:
+		_ground_reaction_visualizer.update(
+			_ground_reaction_nodes, frame.get("ground_reactions", []))
+
 
 ## Convenience: pull live data from ModelManager and apply it. Used by the slider
 ## panel and by playback on desktop. Muscle paths are only computed when the
@@ -249,6 +282,19 @@ func refresh_from_model() -> void:
 		frame["contacts"] = ModelManager.compute_contact_geometry()
 	if is_category_visible(CATEGORY_WRAP):
 		frame["wrap"] = ModelManager.compute_wrap_objects()
+	if is_category_visible(CATEGORY_MASS_CENTERS):
+		frame["mass_centers"] = ModelManager.compute_mass_centers()
+	if is_category_visible(CATEGORY_GROUND_REACTIONS):
+		# Measured data, not model-derived: it is sampled by playback time and
+		# so is unaffected by the current pose. Hidden plates are filtered out
+		# of the data, the same way Forces are -- one MultiMesh, no per-arrow
+		# node to switch off.
+		var reactions: Array = ModelManager.compute_ground_reactions()
+		var shown := []
+		for reaction in reactions:
+			if is_item_visible(CATEGORY_GROUND_REACTIONS, String(reaction.get("name", ""))):
+				shown.append(reaction)
+		frame["ground_reactions"] = shown
 	if is_category_visible(CATEGORY_FORCES):
 		# Forces share one MultiMesh, so a hidden force has no node to switch
 		# off -- it has to be dropped from the data instead. Record the names
@@ -297,6 +343,7 @@ func _nodes_for(category: String) -> Dictionary:
 		CATEGORY_PATH_POINTS: return _path_point_nodes
 		CATEGORY_CONTACTS: return _contact_nodes
 		CATEGORY_WRAP: return _wrap_nodes
+		CATEGORY_MASS_CENTERS: return _mass_center_nodes
 	return {}
 
 
@@ -306,6 +353,10 @@ func _nodes_for(category: String) -> Dictionary:
 func get_item_names(category: String) -> PackedStringArray:
 	if category == CATEGORY_FORCES:
 		return _force_names
+	# Plates come from the loaded GRF file, not from scene nodes -- like Forces,
+	# every arrow lives in one MultiMesh.
+	if category == CATEGORY_GROUND_REACTIONS:
+		return ModelManager.get_grf_plate_names()
 	var names := PackedStringArray()
 	for key in _nodes_for(category):
 		names.append(String(key))
@@ -359,6 +410,97 @@ func compute_bounds() -> AABB:
 			else:
 				bounds = bounds.merge(world_aabb)
 	return bounds
+
+
+# -- Per-category appearance ---------------------------------------------------
+#
+# Colour, opacity and glyph size per display category, driven from
+# OSimViewSettings the same way the Environment and floor are: the panel writes
+# a field, this applies it, and no widget touches a material directly.
+#
+# Forces and Ground Reactions are deliberately absent. Every arrow lives in one
+# MultiMesh whose colour already encodes what it is (green for model-computed,
+# amber for measured), so a category-wide tint would fight the data it is
+# drawing.
+
+## Categories whose nodes are glyphs centred on their own origin, so scaling the
+## node scales the marker in place. Bodies and Contacts carry offset geometry,
+## where the same scale would slide meshes away from their frames.
+const SIZEABLE_CATEGORIES := [
+	CATEGORY_MARKERS, CATEGORY_JOINTS, CATEGORY_PATH_POINTS, CATEGORY_MASS_CENTERS]
+
+## MeshInstance3D -> the albedo it was built with, captured before the first
+## override so clearing one restores the visualizer's own look rather than a
+## guess at it.
+var _base_albedo: Dictionary = {}
+
+
+## Push every category override from `settings` onto the scene. Safe to call
+## repeatedly and safe to call with no overrides set -- categories without an
+## entry are restored to the colours their visualizer chose.
+func apply_category_appearance(settings: OSimViewSettings) -> void:
+	if not _built or settings == null:
+		return
+	for category in _containers:
+		if category == CATEGORY_FORCES or category == CATEGORY_GROUND_REACTIONS:
+			continue
+		var override: Dictionary = settings.category_override(category)
+		for item_name in _nodes_for(category):
+			var node: Node3D = _nodes_for(category)[item_name]
+			if node == null:
+				continue
+			_apply_override_to_node(node, override)
+			if category in SIZEABLE_CATEGORIES:
+				var size_factor: float = float(override.get("size", 1.0))
+				node.scale = Vector3.ONE * maxf(size_factor, 0.01)
+
+
+## The colour a category's visualizer built its first node with, so a panel can
+## show what is actually on screen instead of a placeholder when no override is
+## set. Returns white for a category with no captured geometry yet.
+func get_category_base_color(category: String) -> Color:
+	for item_name in _nodes_for(category):
+		var node: Node3D = _nodes_for(category)[item_name]
+		if node == null:
+			continue
+		var meshes := node.find_children("*", "MeshInstance3D", true, false)
+		if node is MeshInstance3D:
+			meshes.append(node)
+		for mesh in meshes:
+			if _base_albedo.has(mesh):
+				return _base_albedo[mesh]
+			var material := (mesh as MeshInstance3D).material_override as StandardMaterial3D
+			if material != null:
+				return material.albedo_color
+	return Color.WHITE
+
+
+func _apply_override_to_node(node: Node3D, override: Dictionary) -> void:
+	var meshes := node.find_children("*", "MeshInstance3D", true, false)
+	if node is MeshInstance3D:
+		meshes.append(node)
+	for mesh in meshes:
+		var instance := mesh as MeshInstance3D
+		var material := instance.material_override as StandardMaterial3D
+		if material == null:
+			continue
+		# Materials are shared across a category by most visualizers, so the
+		# first override duplicates per instance -- otherwise restoring one
+		# node's base colour would overwrite its neighbours'.
+		if not _base_albedo.has(instance):
+			_base_albedo[instance] = material.albedo_color
+			material = material.duplicate() as StandardMaterial3D
+			instance.material_override = material
+		var base: Color = _base_albedo[instance]
+		var colour: Color = override.get("color", Color(base.r, base.g, base.b))
+		colour.a = float(override.get("opacity", base.a))
+		material.albedo_color = colour
+		# A material built opaque stays opaque until told otherwise, so an
+		# opacity override has to switch the transparency mode on as well.
+		if colour.a < 1.0:
+			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		elif base.a >= 1.0:
+			material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 
 
 func _make_container(container_name: String) -> Node3D:

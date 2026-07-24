@@ -65,12 +65,22 @@ func load_motion(path: String) -> bool:
 	var data := loader.load_motion(
 		path,
 		ModelManager.get_coordinate_names(),
-		ModelManager.get_coordinate_motion_types())
+		ModelManager.get_coordinate_motion_types(),
+		ModelManager.get_muscle_names())
 	if data == null:
 		return false
 
 	set_motion(data)
 	return true
+
+
+## Drop the loaded motion and stop playback. The model keeps its current pose --
+## unloading a motion should not move the skeleton, only stop driving it.
+func clear_motion() -> void:
+	_playing = false
+	_motion = null
+	_time = 0.0
+	EventBus.playback_state_changed.emit(false)
 
 
 func set_motion(data: OSimMotionData) -> void:
@@ -126,7 +136,8 @@ func seek_frame(index: int) -> void:
 		return
 	var clamped := clampi(index, 0, _motion.frame_count() - 1)
 	_time = _motion.times[clamped]
-	_apply_values(_motion.frame_at(clamped))
+	ModelManager.set_grf_time(_time)
+	_apply_values(_motion.frame_at(clamped), _motion.activations_at(clamped))
 	_emit_time()
 
 
@@ -154,15 +165,27 @@ func _process(delta: float) -> void:
 func apply_time(t: float) -> void:
 	if _motion == null:
 		return
-	_apply_values(_motion.sample(t))
+	# Before _apply_values, not after: that is what refreshes the scene, and the
+	# ground-reaction overlay is sampled at this clock. Waiting for the
+	# playback_time_changed listener to carry it would draw the arrows one frame
+	# behind the pose.
+	ModelManager.set_grf_time(t)
+	_apply_values(_motion.sample(t), _motion.sample_activations(t))
 	_emit_time()
 
 
-func _apply_values(values: Dictionary) -> void:
-	if values.is_empty() or not ModelManager.has_model():
+func _apply_values(values: Dictionary, activations: Dictionary = {}) -> void:
+	if not ModelManager.has_model():
 		return
 	# One bulk write + a single realizePosition, then one data pull.
-	ModelManager.apply_coordinates(values)
+	if not values.is_empty():
+		ModelManager.apply_coordinates(values)
+	# States files also carry muscle activations; write them so the activation
+	# colouring reflects the file rather than the model's default equilibrium.
+	# Setting the state variables invalidates Dynamics, which the muscle-colour
+	# read (compute_muscle_activations) re-realizes.
+	if not activations.is_empty():
+		ModelManager.apply_muscle_activations(activations)
 	if _scene != null and _scene.is_built():
 		_scene.refresh_from_model()
 

@@ -29,6 +29,13 @@ var _category_visible := true
 var _filter := ""
 var _base_text := ""
 
+## Long lists get a PopupPanel with a filter box instead of the bare PopupMenu.
+## A PopupMenu cannot host a LineEdit, so past SEARCH_THRESHOLD the button swaps
+## the whole dropdown for its own panel (built lazily in _ensure_search_panel).
+var _search_panel: PopupPanel
+var _search_edit: LineEdit
+var _search_list: VBoxContainer
+
 
 func setup(category_name: String, label: String) -> void:
 	category = category_name
@@ -100,21 +107,26 @@ func _rebuild_popup() -> void:
 
 func _on_id_pressed(id: int) -> void:
 	if id == ID_SHOW_ALL or id == ID_HIDE_ALL:
-		var visible_ := id == ID_SHOW_ALL
-		for item in _items:
-			_set_hidden(item, not visible_)
-			item_toggled.emit(category, item, visible_)
-		if visible_ and not _category_visible:
-			_set_category(true)
-		_rebuild_popup()
-		_update_label()
+		_set_all(id == ID_SHOW_ALL)
 		return
 
 	var index := id - ID_ITEM_BASE
 	if index < 0 or index >= _items.size():
 		return
-	var name := _items[index]
-	var now_visible := _hidden.has(name)
+	_toggle_item(_items[index], _hidden.has(_items[index]))
+
+
+func _set_all(visible_: bool) -> void:
+	for item in _items:
+		_set_hidden(item, not visible_)
+		item_toggled.emit(category, item, visible_)
+	if visible_ and not _category_visible:
+		_set_category(true)
+	_rebuild_popup()
+	_update_label()
+
+
+func _toggle_item(name: String, now_visible: bool) -> void:
 	_set_hidden(name, not now_visible)
 	# Turning an item back on with the whole category hidden should show it,
 	# otherwise the click looks like it did nothing.
@@ -148,6 +160,11 @@ func _gui_input(event: InputEvent) -> void:
 	if event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	if event.position.x > float(ICON_SIZE) + 10.0:
+		# Past the threshold the bare PopupMenu is the wrong tool -- swallow the
+		# click that would open it and show the filterable panel instead.
+		if uses_search():
+			accept_event()
+			_open_search_panel()
 		return
 	accept_event()
 	_set_category(not _category_visible)
@@ -221,10 +238,91 @@ static func _state_icon(state: int) -> Texture2D:
 func set_filter(filter: String) -> void:
 	_filter = filter
 	_rebuild_popup()
+	if _search_list != null:
+		_rebuild_search_list()
 
 
 func uses_search() -> bool:
 	return _items.size() > SEARCH_THRESHOLD
+
+
+## -- Search panel (long lists only) --------------------------------------
+
+func _open_search_panel() -> void:
+	_ensure_search_panel()
+	_search_edit.text = _filter
+	_rebuild_search_list()
+	var below := get_screen_position() + Vector2(0.0, size.y)
+	_search_panel.popup(Rect2i(Vector2i(below), Vector2i(0, 0)))
+	_search_edit.grab_focus()
+	_search_edit.select_all()
+
+
+func _ensure_search_panel() -> void:
+	if _search_panel != null:
+		return
+
+	_search_panel = PopupPanel.new()
+	add_child(_search_panel)
+
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(240, 0)
+	_search_panel.add_child(box)
+
+	_search_edit = LineEdit.new()
+	_search_edit.placeholder_text = "Filter..."
+	_search_edit.clear_button_enabled = true
+	_search_edit.text_changed.connect(set_filter)
+	box.add_child(_search_edit)
+
+	var commands := HBoxContainer.new()
+	box.add_child(commands)
+	var show_all := Button.new()
+	show_all.text = "Show All"
+	show_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	show_all.pressed.connect(func():
+		_set_all(true)
+		_rebuild_search_list())
+	commands.add_child(show_all)
+	var hide_all := Button.new()
+	hide_all.text = "Hide All"
+	hide_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hide_all.pressed.connect(func():
+		_set_all(false)
+		_rebuild_search_list())
+	commands.add_child(hide_all)
+
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, 320)
+	box.add_child(scroll)
+
+	_search_list = VBoxContainer.new()
+	_search_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_search_list)
+
+
+## One CheckBox per item passing the filter. Rebuilt wholesale on every filter
+## keystroke -- even a gait model's ~80 muscles rebuild in well under a frame.
+func _rebuild_search_list() -> void:
+	# remove_child before queue_free so the list's child count is correct the
+	# same frame -- filtering rebuilds this on every keystroke.
+	for child in _search_list.get_children():
+		_search_list.remove_child(child)
+		child.queue_free()
+	for item in _items:
+		if not _filter.is_empty() and not _filter.to_lower() in item.to_lower():
+			continue
+		var check := CheckBox.new()
+		check.text = item
+		check.button_pressed = not _hidden.has(item)
+		check.toggled.connect(func(pressed: bool):
+			_toggle_item(item, pressed))
+		_search_list.add_child(check)
+	if _search_list.get_child_count() == 0:
+		var empty := Label.new()
+		empty.text = "No matches"
+		_search_list.add_child(empty)
 
 
 func visible_item_count() -> int:

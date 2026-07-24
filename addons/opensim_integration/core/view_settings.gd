@@ -63,6 +63,34 @@ enum FloorPlacement { AUTO, GROUND, MANUAL }
 @export var glow_enabled := false
 @export var tonemap := 2  # Environment.TONE_MAPPER_FILMIC
 
+# -- Per-category appearance ---------------------------------------------------
+#
+# category name -> {"color": Color, "opacity": float, "size": float}. Only
+# categories the user has actually overridden appear here; an absent category
+# keeps whatever its visualizer chose, so presets stay meaningful and a model
+# with no overrides looks exactly as before. Keys within an entry are optional
+# too -- setting only "opacity" leaves the visualizer's colour alone.
+@export var category_appearance: Dictionary = {}
+
+
+## The override entry for `category`, or an empty dictionary.
+func category_override(category: String) -> Dictionary:
+	return category_appearance.get(category, {})
+
+
+## Set one field of a category's override. Passing null clears that field, and
+## clearing the last field drops the category so it reverts to its visualizer.
+func set_category_override(category: String, key: String, value) -> void:
+	var entry: Dictionary = category_appearance.get(category, {}).duplicate()
+	if value == null:
+		entry.erase(key)
+	else:
+		entry[key] = value
+	if entry.is_empty():
+		category_appearance.erase(category)
+	else:
+		category_appearance[category] = entry
+
 
 ## Flat string->Variant form for ConfigFile. Colors and Vector2s survive
 ## ConfigFile round-tripping natively, so no packing is needed.

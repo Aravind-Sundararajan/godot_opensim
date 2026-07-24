@@ -42,6 +42,13 @@ func set_reference_force(newtons: float) -> void:
 		_reference_force = newtons
 
 
+## Recolour this visualizer's arrows. Ground reactions are drawn by a second
+## instance of this class, and measured data wants to be tellable apart from
+## forces the model computed for itself.
+func set_color(color: Color) -> void:
+	_material.albedo_color = color
+
+
 func _init() -> void:
 	_arrow_mesh = _build_arrow()
 	_material = StandardMaterial3D.new()

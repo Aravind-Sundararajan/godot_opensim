@@ -16,6 +16,13 @@ class_name OSimMotionData
 ## Names of columns that were converted from degrees on load (diagnostics).
 @export var converted_columns: PackedStringArray = PackedStringArray()
 
+## Muscle activation trajectories from a states file, keyed by the muscle's
+## activation *state-variable path* (e.g. "/forceset/soleus_r/activation") so
+## they can be written straight back with Model.setStateVariableValue. Empty for
+## a plain coordinate .mot -- activation is a state variable, not a coordinate,
+## so only a states .sto carries it.
+@export var activation_columns: Dictionary = {}
+
 
 func frame_count() -> int:
 	return times.size()
@@ -37,26 +44,48 @@ func duration() -> float:
 	return maxf(end_time() - start_time(), 0.0)
 
 
+func has_activations() -> bool:
+	return not activation_columns.is_empty()
+
+
 ## Coordinate values at frame `index`, as {coordinate_name: value}.
 func frame_at(index: int) -> Dictionary:
+	return _sample_columns(columns, index)
+
+
+## Activation values at frame `index`, as {state_var_path: value}.
+func activations_at(index: int) -> Dictionary:
+	return _sample_columns(activation_columns, index)
+
+
+func _sample_columns(source: Dictionary, index: int) -> Dictionary:
 	var out := {}
 	if index < 0 or index >= times.size():
 		return out
-	for coord_name in columns:
-		out[coord_name] = (columns[coord_name] as PackedFloat64Array)[index]
+	for key in source:
+		out[key] = (source[key] as PackedFloat64Array)[index]
 	return out
 
 
 ## Linearly interpolated coordinate values at absolute time `t`.
 ## Times outside the recorded range clamp to the first/last frame.
 func sample(t: float) -> Dictionary:
+	return _sample_interpolated(columns, t)
+
+
+## Interpolated activation values at absolute time `t`, keyed by state-var path.
+func sample_activations(t: float) -> Dictionary:
+	return _sample_interpolated(activation_columns, t)
+
+
+func _sample_interpolated(source: Dictionary, t: float) -> Dictionary:
 	var n := times.size()
 	if n == 0:
 		return {}
 	if n == 1 or t <= times[0]:
-		return frame_at(0)
+		return _sample_columns(source, 0)
 	if t >= times[n - 1]:
-		return frame_at(n - 1)
+		return _sample_columns(source, n - 1)
 
 	var hi := _upper_bound(t)
 	var lo := hi - 1
@@ -64,9 +93,9 @@ func sample(t: float) -> Dictionary:
 	var alpha := 0.0 if span <= 0.0 else (t - times[lo]) / span
 
 	var out := {}
-	for coord_name in columns:
-		var col: PackedFloat64Array = columns[coord_name]
-		out[coord_name] = lerpf(col[lo], col[hi], alpha)
+	for key in source:
+		var col: PackedFloat64Array = source[key]
+		out[key] = lerpf(col[lo], col[hi], alpha)
 	return out
 
 

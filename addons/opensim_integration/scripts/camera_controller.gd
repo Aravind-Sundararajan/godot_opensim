@@ -6,6 +6,8 @@ extends Camera3D
 @export var min_zoom: float = 0.5
 @export var max_zoom: float = 10.0
 @export var smoothness: float = 0.15  # Lower = smoother but slower, higher = faster but less smooth
+## Pivot travel per pixel of middle-drag, as a fraction of camera distance.
+const PAN_SPEED := 0.0016
 
 # Camera state
 var is_rotating: bool = false
@@ -14,6 +16,12 @@ var initial_mouse_pos: Vector2
 var current_distance: float
 var target_position: Vector3 = Vector3.ZERO
 var camera_pivot: Vector3 = Vector3.ZERO
+
+# Middle-mouse pan: slide the pivot in the view plane instead of orbiting it.
+var is_panning: bool = false
+var _pan_start_pivot: Vector3
+var _pan_start_follow_base: Vector3
+var _pan_start_mouse: Vector2
 
 # Lerp targets
 var target_rotation: Vector3
@@ -107,7 +115,18 @@ func _input(event):
 				# Stop rotation
 				is_rotating = false
 				get_viewport().set_input_as_handled()
-		
+
+		# Middle-click pans the pivot in the view plane.
+		elif event.button_index == MOUSE_BUTTON_MIDDLE:
+			if event.pressed:
+				is_panning = true
+				_pan_start_pivot = camera_pivot
+				_pan_start_follow_base = _follow_base
+				_pan_start_mouse = event.position
+			else:
+				is_panning = false
+			get_viewport().set_input_as_handled()
+
 		# Handle mouse wheel zoom
 		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			# Zoom in
@@ -121,7 +140,7 @@ func _input(event):
 	# Handle mouse motion while rotating
 	elif event is InputEventMouseMotion and is_rotating:
 		var delta = event.position - initial_mouse_pos
-		
+
 		# Keep yaw wrapped so the target never runs away from the normalized
 		# readback, and stop pitch just short of the poles -- at exactly +/-90
 		# the Euler decomposition flips and the view snaps around.
@@ -129,7 +148,19 @@ func _input(event):
 		target_rotation.y = wrapf(target_rotation.y - delta.x * rotation_speed, -PI, PI)
 		target_rotation.x = clamp(
 			initial_rotation.x - delta.y * rotation_speed, -PI / 2 + 0.01, PI / 2 - 0.01)
-		
+
+		get_viewport().set_input_as_handled()
+
+	# Pan the pivot in the camera's own right/up plane. Scaled by distance so a
+	# fixed cursor travel moves the same fraction of the frame at any zoom.
+	elif event is InputEventMouseMotion and is_panning:
+		var delta: Vector2 = event.position - _pan_start_mouse
+		var scale := current_distance * PAN_SPEED
+		var offset: Vector3 = (-transform.basis.x * delta.x + transform.basis.y * delta.y) * scale
+		camera_pivot = _pan_start_pivot + offset
+		# Carry the follow anchor with the pan, or the next follow update would
+		# snap the pivot straight back to the tracked body.
+		_follow_base = _pan_start_follow_base + offset
 		get_viewport().set_input_as_handled()
 
 func zoom_camera(zoom_amount):
@@ -141,7 +172,10 @@ func zoom_camera(zoom_amount):
 ## The six orthogonal views plus an isometric, matching osim_render's set and
 ## its numpad shortcuts (1 / Shift+1 front-back, 3 / Shift+3 left-right,
 ## 7 / Shift+7 top-bottom) so screenshots from either tool line up.
-func apply_preset(preset: String, bounds: AABB) -> void:
+## `immediate` snaps the transition so synchronous callers (the headless suite
+## asserts on the same frame) see the final pose at once; the app passes false
+## to ride the existing _process lerp for an eased transition.
+func apply_preset(preset: String, bounds: AABB, immediate := true) -> void:
 	var target := Vector3.ZERO
 	match preset:
 		"front":
@@ -163,11 +197,12 @@ func apply_preset(preset: String, bounds: AABB) -> void:
 		_:
 			push_warning("[camera] unknown preset '%s'" % preset)
 			return
-	rotation = target
 	target_rotation = target
 	frame_bounds(bounds)
-	# Snap the lerp so the preset is immediate rather than eased.
-	current_distance = target_distance
+	if immediate:
+		# Snap the lerp so the preset lands this frame rather than eased.
+		rotation = target
+		current_distance = target_distance
 
 
 # Frame the camera on an AABB: pivot at the centre, distance fitted to the

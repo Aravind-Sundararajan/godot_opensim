@@ -14,6 +14,12 @@ const FLOOR_SHADER := preload(
 
 var settings := OSimViewSettings.new()
 
+## The model scene, when one is wired up. Per-category colour/opacity/size lives
+## on the same settings resource as the Environment and floor, so apply() has to
+## reach the scene's materials too -- otherwise a panel change would light half
+## the viewport and leave the model alone.
+var scene: OpenSimScene = null
+
 var _environment: Environment
 var _key_light: DirectionalLight3D
 var _fill_light: DirectionalLight3D
@@ -80,6 +86,8 @@ func apply() -> void:
 	_apply_lights()
 	_apply_floor()
 	_apply_rendering()
+	if scene != null:
+		scene.apply_category_appearance(settings)
 
 
 func _apply_background() -> void:

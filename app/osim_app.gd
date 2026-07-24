@@ -18,6 +18,8 @@ extends Control
 @onready var _player: OSimMotionPlayer = %MotionPlayer
 @onready var _motion_dialog: FileDialog = %MotionFileDialog
 @onready var _open_motion_button: Button = %OpenMotionButton
+@onready var _open_grf_button: Button = %OpenGrfButton
+@onready var _grf_dialog: FileDialog = %GrfFileDialog
 @onready var _play_pause_button: Button = %PlayPauseButton
 @onready var _stop_button: Button = %StopButton
 @onready var _time_slider: HSlider = %TimeSlider
@@ -46,6 +48,11 @@ var _highlight_material: StandardMaterial3D
 
 @onready var _toggle_pose: CheckButton = %TogglePose
 @onready var _reg_weight_slider: HSlider = %RegWeightSlider
+@onready var _pin_root_button: CheckButton = %PinRootButton
+
+## The floating base's coordinate names, cached per model. Empty when the model
+## has no 6-DOF free base -- then Pin Root is hidden entirely.
+var _root_coordinates := PackedStringArray()
 
 var _pose_mode := false
 ## Live drag target indicator, tinted by IK marker error.
@@ -89,6 +96,38 @@ var _camera_presets: Dictionary = {}
 var _camera_name_dialog: AcceptDialog
 var _camera_name_edit: LineEdit
 
+## Toolbar iconography. White SVGs on a 24px grid, tinted by the theme (see
+## osim_theme_builder.gd). Kept beside the text rather than replacing it: the
+## labels are what make the bar readable to someone who has never used it, and
+## a glyph for "Open GRF" is not self-evident to anyone.
+##
+## The category buttons are deliberately absent -- their icon slot carries the
+## generated tri-state dot, which is their visibility affordance.
+const ICONS := {
+	"OpenButton": "open-model",
+	"OpenMotionButton": "open-motion",
+	"OpenGrfButton": "open-grf",
+	"RecentMenu": "recent",
+	"UnloadMenu": "eject",
+	"GeometryBrowseButton": "geometry",
+	"ViewMenu": "view",
+	"TogglePose": "pose",
+	"PinRootButton": "pin",
+	"PlayPauseButton": "play",
+	"StopButton": "stop",
+}
+const ICON_DIR := "res://app/theme/icons/%s.svg"
+
+
+func _apply_icons() -> void:
+	for node_name in ICONS:
+		var button := get_node_or_null("%" + node_name) as Button
+		if button == null:
+			continue
+		button.icon = load(ICON_DIR % ICONS[node_name])
+		button.expand_icon = false
+
+
 ## Default geometry bundled into the export, used on web where the user cannot
 ## browse to a Geometry folder on their own machine.
 const BUNDLED_GEOMETRY := "res://addons/opensim_integration/models/Arm26/Geometry"
@@ -105,6 +144,21 @@ var _web_file: Node
 
 @onready var _view_menu: MenuButton = %ViewMenu
 @onready var _follow_picker: OptionButton = %FollowPicker
+@onready var _recent_menu: MenuButton = %RecentMenu
+@onready var _unload_menu: MenuButton = %UnloadMenu
+
+## Ids for the Unload menu's three entries.
+const UNLOAD_MODEL := 0
+const UNLOAD_MOTION := 1
+const UNLOAD_GRF := 2
+
+## Most-recent-first, capped at MAX_RECENT, persisted in the config. Rebuilt
+## into the Recent menu's two submenus whenever either list changes.
+const MAX_RECENT := 10
+var _recent_models := PackedStringArray()
+var _recent_motions := PackedStringArray()
+var _recent_models_popup: PopupMenu
+var _recent_motions_popup: PopupMenu
 
 ## First entry in the Follow dropdown, matching osim_render's label.
 const NO_FOLLOW := "None"
@@ -125,6 +179,8 @@ func _ready() -> void:
 		%ToggleContacts: OpenSimScene.CATEGORY_CONTACTS,
 		%ToggleForces: OpenSimScene.CATEGORY_FORCES,
 		%ToggleWrap: OpenSimScene.CATEGORY_WRAP,
+		%ToggleMassCenters: OpenSimScene.CATEGORY_MASS_CENTERS,
+		%ToggleGroundReactions: OpenSimScene.CATEGORY_GROUND_REACTIONS,
 	}
 	for toggle in category_toggles:
 		var menu := toggle as OSimCategoryMenu
@@ -139,6 +195,24 @@ func _ready() -> void:
 
 	_player.set_scene(_scene)
 	_motion_dialog.file_selected.connect(load_motion)
+	_grf_dialog.file_selected.connect(load_grf)
+	EventBus.grf_loaded.connect(_on_grf_loaded)
+
+	var unload_popup := _unload_menu.get_popup()
+	unload_popup.add_item("Unload Model", UNLOAD_MODEL)
+	unload_popup.add_item("Unload Motion", UNLOAD_MOTION)
+	unload_popup.add_item("Unload Ground Reactions", UNLOAD_GRF)
+	unload_popup.id_pressed.connect(_on_unload_pressed)
+	# Grey out entries for things that are not loaded, refreshed each time it opens.
+	unload_popup.about_to_popup.connect(_refresh_unload_menu)
+
+	# Follow has to read body positions after the motion player has posed the
+	# model this frame, and the camera has to place itself after follow has moved
+	# the pivot -- otherwise a loop wrap leaves the camera a frame behind the
+	# skeleton and flashes. process_priority orders the three deterministically
+	# (lower runs first) regardless of tree order.
+	process_priority = 10       # follow, after the player's default 0
+	_camera.process_priority = 20   # camera placement, after follow
 
 	# On the web the sandbox FileDialog cannot reach the user's machine, so the
 	# Open buttons pop a browser upload picker instead. Drag-and-drop still
@@ -155,18 +229,22 @@ func _ready() -> void:
 			_geometry_path_edit.text = BUNDLED_GEOMETRY
 		_geometry_browse_button.text = "Set Geometry..."
 		_geometry_browse_button.pressed.connect(_on_web_set_geometry)
+		_open_grf_button.pressed.connect(_on_web_open_grf)
 	else:
 		_open_button.pressed.connect(_model_dialog.popup_centered.bind(Vector2i(800, 600)))
 		_geometry_browse_button.pressed.connect(
 			_geometry_dialog.popup_centered.bind(Vector2i(800, 600)))
 		_open_motion_button.pressed.connect(
 			_motion_dialog.popup_centered.bind(Vector2i(800, 600)))
+		_open_grf_button.pressed.connect(
+			_grf_dialog.popup_centered.bind(Vector2i(800, 600)))
 	_play_pause_button.pressed.connect(_on_play_pause_pressed)
 	_stop_button.pressed.connect(_player.stop)
 	_time_slider.value_changed.connect(_on_timeline_changed)
 	_speed_spinbox.value_changed.connect(_on_speed_changed)
 	_loop_checkbox.toggled.connect(_on_loop_toggled)
 
+	_presentation.scene = _scene
 	_drag_controller.setup(_scene, _camera)
 	_camera.drag_controller = _drag_controller
 	_inspector.set_scene(_scene)
@@ -176,6 +254,7 @@ func _ready() -> void:
 	_toggle_pose.toggled.connect(_on_pose_toggled)
 	_reg_weight_slider.value_changed.connect(_on_reg_weight_changed)
 	_coordinate_panel.pin_toggled.connect(_on_pin_toggled)
+	_pin_root_button.toggled.connect(func(_pressed: bool): _update_pinned_coordinates())
 	_follow_picker.item_selected.connect(_on_follow_selected)
 	_rebuild_follow_picker()
 
@@ -234,11 +313,26 @@ func _ready() -> void:
 	add_child(_camera_name_dialog)
 	view_popup.id_pressed.connect(_on_view_preset)
 
+	# Recent Models / Recent Motions submenus, osim_render style: max 10,
+	# most-recent-first, a disabled placeholder when empty.
+	var recent_popup := _recent_menu.get_popup()
+	_recent_models_popup = PopupMenu.new()
+	_recent_motions_popup = PopupMenu.new()
+	recent_popup.add_submenu_node_item("Recent Models", _recent_models_popup)
+	recent_popup.add_submenu_node_item("Recent Motions", _recent_motions_popup)
+	_recent_models_popup.index_pressed.connect(
+		func(index: int): load_model(_recent_models[index]))
+	_recent_motions_popup.index_pressed.connect(
+		func(index: int): load_motion(_recent_motions[index]))
+	_rebuild_recent_menus()
+
 	_appearance_panel = OSimAppearancePanel.new()
 	_appearance_panel.hide()
 	add_child(_appearance_panel)
 	_appearance_panel.setup(_presentation)
 	_appearance_panel.preset_selected.connect(_on_appearance_preset_selected)
+
+	_apply_icons()
 
 	_load_settings()
 	# _load_settings may have restored a preset and per-field tweaks, so the
@@ -306,6 +400,9 @@ func _input(event: InputEvent) -> void:
 		if event.keycode == KEY_R and not _model_path_edit.text.is_empty():
 			load_model(_model_path_edit.text)
 			return
+		if event.keycode == KEY_ESCAPE:
+			EventBus.selection_changed.emit("", "")
+			return
 		var table: Dictionary = (VIEW_SHORTCUTS_SHIFTED if event.shift_pressed
 			else VIEW_SHORTCUTS)
 		if table.has(event.keycode):
@@ -333,6 +430,7 @@ func _on_web_set_geometry() -> void:
 			_status_label.text = "No meshes found in that folder"
 			return
 		_geometry_path_edit.text = dir
+		ModelManager.add_geometry_search_path(dir)
 		if not _model_path_edit.text.is_empty():
 			load_model(_model_path_edit.text)   # reload with the new geometry
 		else:
@@ -359,6 +457,9 @@ func load_model(path: String) -> void:
 	if not ok:
 		return  # model_load_failed has already updated the status bar
 	_scene.build_from_manager()
+	# A rebuild makes new nodes with the visualizers' own materials, so any
+	# category overrides have to be laid back over them.
+	_scene.apply_category_appearance(_presentation.settings)
 	_populate_category_menus()
 	_rebuild_follow_picker()
 	_frame_camera()
@@ -384,6 +485,9 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 			_camera.project_ray_origin(viewport_pos), _camera.project_ray_normal(viewport_pos))
 		if not hit.is_empty():
 			EventBus.selection_changed.emit("body", hit["body"])
+		else:
+			# Clicking empty space clears the selection.
+			EventBus.selection_changed.emit("", "")
 
 
 func _handle_pose_input(event: InputEvent, viewport_pos: Vector2) -> void:
@@ -415,7 +519,18 @@ func _on_pose_toggled(pressed: bool) -> void:
 
 
 func _on_pin_toggled(_coordinate_name: String, _pinned: bool) -> void:
-	_drag_controller.pinned_coordinates = _coordinate_panel.get_pinned_coordinates()
+	_update_pinned_coordinates()
+
+
+## The drag controller's pin list is the union of per-row pins and, when Pin
+## Root is on, the floating base's six coordinates.
+func _update_pinned_coordinates() -> void:
+	var pins := _coordinate_panel.get_pinned_coordinates()
+	if _pin_root_button.button_pressed:
+		for coord_name in _root_coordinates:
+			if not coord_name in pins:
+				pins.append(coord_name)
+	_drag_controller.pinned_coordinates = pins
 
 
 func _on_reg_weight_changed(value: float) -> void:
@@ -468,9 +583,122 @@ func load_motion(path: String) -> void:
 		return
 	if not _player.load_motion(path):
 		_status_label.text = "Could not load motion: %s" % path.get_file()
+		return
+	# Ground reactions almost always ship next to the motion they belong to, so
+	# look for them rather than making the user find the file twice. Silent when
+	# there is nothing to find -- most motions have no GRF.
+	if not ModelManager.has_ground_reactions():
+		var beside := OSimGrfLoader.find_beside_motion(path)
+		if not beside.is_empty():
+			ModelManager.load_ground_reactions(beside)
+
+
+## Load ground reactions and, on success, switch the overlay on -- a user who
+## just opened a GRF file wants to see it, not to hunt for the toggle.
+func load_grf(path: String) -> void:
+	if not ModelManager.load_ground_reactions(path):
+		_status_label.text = "Could not load GRF: %s" % path.get_file()
+		return
+	# Opening a GRF by hand is a request to see it. Auto-discovery on motion
+	# open deliberately does not do this -- it should not switch on an overlay
+	# nobody asked for.
+	_scene.set_category_visible(OpenSimScene.CATEGORY_GROUND_REACTIONS, true)
+	var menu: OSimCategoryMenu = _category_menus.get(
+		OpenSimScene.CATEGORY_GROUND_REACTIONS)
+	if menu != null:
+		menu.set_category_visible(true)
+	_scene.refresh_from_model()
+
+
+## Every path that loads or clears a GRF comes through here, so the dropdown is
+## filled in one place -- the auto-discovery on motion open does not go through
+## load_grf(), and used to leave the toolbar button disabled with plates loaded.
+## Enable only the entries that have something to unload.
+func _refresh_unload_menu() -> void:
+	var popup := _unload_menu.get_popup()
+	popup.set_item_disabled(popup.get_item_index(UNLOAD_MODEL), not ModelManager.has_model())
+	popup.set_item_disabled(popup.get_item_index(UNLOAD_MOTION), _player.get_motion() == null)
+	popup.set_item_disabled(
+		popup.get_item_index(UNLOAD_GRF), not ModelManager.has_ground_reactions())
+
+
+func _on_unload_pressed(id: int) -> void:
+	match id:
+		UNLOAD_MODEL:
+			unload_model()
+		UNLOAD_MOTION:
+			unload_motion()
+		UNLOAD_GRF:
+			ModelManager.clear_ground_reactions()
+			_scene.refresh_from_model()
+			_status_label.text = "Ground reactions unloaded"
+
+
+## Tear down the current model: the scene, the loaded motion and GRF go with it,
+## and every panel resets through the model_unloaded signal.
+func unload_model() -> void:
+	unload_motion()
+	_scene.clear()
+	ModelManager.unload_model()   # clears GRF and emits model_unloaded
+	_model_path_edit.text = ""
+	_rebuild_follow_picker()
+	for category in _category_menus:
+		(_category_menus[category] as OSimCategoryMenu).set_items(PackedStringArray())
+	_empty_state.visible = true
+	_status_label.text = "Model unloaded"
+
+
+## Drop the motion but keep the model where it is. Resets the transport.
+func unload_motion() -> void:
+	_player.clear_motion()
+	_suppress_timeline_signal = true
+	_time_slider.value = _time_slider.min_value
+	_suppress_timeline_signal = false
+	_time_slider.editable = false
+	_play_pause_button.disabled = true
+	_stop_button.disabled = true
+	_play_pause_button.text = "Play"
+	_play_pause_button.icon = load(ICON_DIR % "play")
+	_time_label.text = ""
+	if ModelManager.has_model():
+		_status_label.text = "Motion unloaded"
+
+
+func _on_grf_loaded(info: Dictionary) -> void:
+	var menu: OSimCategoryMenu = _category_menus.get(
+		OpenSimScene.CATEGORY_GROUND_REACTIONS)
+	if menu != null:
+		menu.set_items(ModelManager.get_grf_plate_names())
+
+	if info.is_empty():
+		return
+	var plates: PackedStringArray = info.get("plates", PackedStringArray())
+	_status_label.text = "GRF: %s -- %d plates %s, %d frames, peak %.0f N" % [
+		String(info.get("path", "")).get_file(), plates.size(), str(plates),
+		int(info.get("frames", 0)), float(info.get("peak", 0.0))]
+
+
+## Web: pop the browser file picker, then load the uploaded GRF. An
+## ExternalLoads .xml is no use here -- it names a datafile that was never
+## uploaded -- so the picker asks for the data file itself.
+func _on_web_open_grf() -> void:
+	if not ModelManager.has_model():
+		_status_label.text = "Load a model before loading ground reactions"
+		return
+	_status_label.text = "Choose a GRF file ..."
+	_web_file.request_file(".mot,.sto", func(path: String):
+		if path.is_empty():
+			_status_label.text = "Open cancelled"
+			return
+		load_grf(path))
 
 
 func _on_motion_loaded(info: Dictionary) -> void:
+	var motion_path := String(info.get("path", ""))
+	if not motion_path.is_empty():
+		_recent_motions = _push_recent(_recent_motions, motion_path)
+		_rebuild_recent_menus()
+		_save_settings()
 	_suppress_timeline_signal = true
 	_time_slider.min_value = info["start_time"]
 	_time_slider.max_value = info["end_time"]
@@ -494,6 +722,7 @@ func _on_play_pause_pressed() -> void:
 
 func _on_playback_state_changed(playing: bool) -> void:
 	_play_pause_button.text = "Pause" if playing else "Play"
+	_play_pause_button.icon = load(ICON_DIR % ("pause" if playing else "play"))
 
 
 func _on_timeline_changed(value: float) -> void:
@@ -554,8 +783,15 @@ func _on_activation_toggled(pressed: bool) -> void:
 	_scene.refresh_from_model()
 
 
+## Browsing to a Geometry folder both sets the field and remembers it as a
+## search path, so the next model that names a mesh this folder happens to have
+## finds it without being pointed at it again.
 func _on_geometry_dir_selected(dir: String) -> void:
 	_geometry_path_edit.text = dir
+	ModelManager.add_geometry_search_path(dir)
+	_save_settings()
+	if not _model_path_edit.text.is_empty():
+		load_model(_model_path_edit.text)   # rebuild so the new meshes appear
 
 
 func _on_files_dropped(files: PackedStringArray) -> void:
@@ -582,7 +818,7 @@ func _on_view_preset(id: int) -> void:
 		restore_camera_preset(_camera_presets.keys()[id - CAMERA_PRESET_ID_BASE])
 		return
 	if _scene.is_built():
-		_camera.apply_preset(VIEW_PRESETS[id], _scene.compute_bounds())
+		_camera.apply_preset(VIEW_PRESETS[id], _scene.compute_bounds(), false)
 
 
 ## Orthographic removes perspective foreshortening, which is what you want for
@@ -684,7 +920,7 @@ func _rebuild_camera_preset_menu() -> void:
 
 func apply_view(preset: String) -> void:
 	if _scene.is_built():
-		_camera.apply_preset(preset, _scene.compute_bounds())
+		_camera.apply_preset(preset, _scene.compute_bounds(), false)
 
 
 ## The panel swapped the whole settings object; record which named look it is so
@@ -695,11 +931,45 @@ func _on_appearance_preset_selected(preset_name: String) -> void:
 	_save_settings()
 
 
+## Front-insert `path`, deduplicating and trimming to MAX_RECENT.
+static func _push_recent(list: PackedStringArray, path: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	out.append(path)
+	for existing in list:
+		if existing != path and out.size() < MAX_RECENT:
+			out.append(existing)
+	return out
+
+
+func _rebuild_recent_menus() -> void:
+	_rebuild_recent_popup(_recent_models_popup, _recent_models, "(no recent models)")
+	_rebuild_recent_popup(_recent_motions_popup, _recent_motions, "(no recent motions)")
+
+
+func _rebuild_recent_popup(popup: PopupMenu, paths: PackedStringArray,
+		empty_text: String) -> void:
+	popup.clear()
+	if paths.is_empty():
+		popup.add_item(empty_text)
+		popup.set_item_disabled(0, true)
+		return
+	for path in paths:
+		# The filename is the readable part; the full path lives in the tooltip
+		# so twin filenames from different folders stay distinguishable.
+		popup.add_item(path.get_file())
+		popup.set_item_tooltip(popup.get_item_count() - 1, path)
+
+
 func _load_settings() -> void:
 	var config := ConfigFile.new()
 	if config.load(CONFIG_PATH) != OK:
 		return
 	_model_path_edit.text = config.get_value("paths", "last_model", "")
+	_recent_models = config.get_value("paths", "recent_models", PackedStringArray())
+	_recent_motions = config.get_value("paths", "recent_motions", PackedStringArray())
+	_rebuild_recent_menus()
+	ModelManager.set_geometry_search_paths(
+		config.get_value("paths", "geometry_search_paths", PackedStringArray()))
 	var geometry: String = config.get_value("paths", "last_geometry", "")
 	# An empty restore on web would drop the bundled geometry default set above,
 	# leaving the sample model as untextured placeholder boxes.
@@ -732,6 +1002,10 @@ func _save_settings() -> void:
 	var config := ConfigFile.new()
 	config.set_value("paths", "last_model", _model_path_edit.text)
 	config.set_value("paths", "last_geometry", _geometry_path_edit.text)
+	config.set_value("paths", "recent_models", _recent_models)
+	config.set_value("paths", "recent_motions", _recent_motions)
+	config.set_value("paths", "geometry_search_paths",
+		ModelManager.get_user_geometry_search_paths())
 	config.set_value("layout", "outliner_split", _splits.split_offset)
 	config.set_value("layout", "right_dock_split", _center_split.split_offset)
 	config.set_value("layout", "inspector_split", _right_split.split_offset)
@@ -766,6 +1040,16 @@ func _notification(what: int) -> void:
 
 
 func _on_model_loaded(info: Dictionary) -> void:
+	var loaded_path := String(info.get("path", ""))
+	if not loaded_path.is_empty():
+		_recent_models = _push_recent(_recent_models, loaded_path)
+		_rebuild_recent_menus()
+	# Pin Root is only offered when this model actually has a floating base --
+	# on a welded model the button would be a no-op pretending otherwise.
+	_root_coordinates = ModelManager.get_free_root_coordinates()
+	_pin_root_button.visible = not _root_coordinates.is_empty()
+	_pin_root_button.button_pressed = false
+	_update_pinned_coordinates()
 	# Scene nodes were rebuilt; any highlighted meshes are gone.
 	_highlight_restore.clear()
 	# The pose solver is recreated on every load; re-apply the UI's weight.

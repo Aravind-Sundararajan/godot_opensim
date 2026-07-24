@@ -15,7 +15,9 @@ class_name OSimCoordinatePanel
 
 const LABEL_WIDTH := 150
 const VALUE_WIDTH := 70
-const LOCK_WIDTH := 24
+## Wide enough for a text-free checkbox (its style margins plus a 16px tick), so
+## the boxes and their column headers line up exactly.
+const LOCK_WIDTH := 28
 const MOTION_TYPE_ROTATIONAL := 1
 
 ## A pin was toggled via the row context menu. Pinned coordinates are meant to
@@ -30,6 +32,7 @@ var _pinned: Dictionary = {}
 
 var _list: VBoxContainer
 var _empty_label: Label
+var _column_header: HBoxContainer
 var _pin_menu: PopupMenu
 var _pin_menu_coord: String = ""
 
@@ -64,6 +67,12 @@ func _build_chrome() -> void:
 	reset.pressed.connect(reset_all)
 	header.add_child(reset)
 
+	# Sits outside the scroll area so the column names stay put while the list
+	# scrolls. It only shows once there are rows to label.
+	_column_header = _build_column_header()
+	_column_header.visible = false
+	root.add_child(_column_header)
+
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -90,6 +99,7 @@ func _on_model_loaded(_info: Dictionary) -> void:
 func _on_model_unloaded() -> void:
 	_clear_rows()
 	_empty_label.visible = true
+	_column_header.visible = false
 
 
 ## Rebuild one row per coordinate from the current model.
@@ -99,8 +109,10 @@ func rebuild() -> void:
 
 	if not ModelManager.has_model():
 		_empty_label.visible = true
+		_column_header.visible = false
 		return
 	_empty_label.visible = false
+	_column_header.visible = true
 
 	for coord_name in ModelManager.get_coordinate_names():
 		var info := ModelManager.get_coordinate_info(coord_name)
@@ -141,22 +153,38 @@ func _add_row(coord_name: String, info: Dictionary) -> Dictionary:
 	slider.value = _to_display(info["value"], rotational)
 	row.add_child(slider)
 
-	var value_label := Label.new()
-	value_label.custom_minimum_size.x = VALUE_WIDTH
-	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(value_label)
+	# Read-only until double-clicked, then a real text field: commit on Enter or
+	# focus-out, cancel on Escape, clamp to the coordinate's range. Mirrors
+	# osim_render's editable value cells.
+	var value_edit := LineEdit.new()
+	value_edit.custom_minimum_size.x = VALUE_WIDTH
+	value_edit.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value_edit.editable = false
+	value_edit.flat = true
+	value_edit.focus_mode = Control.FOCUS_CLICK
+	value_edit.tooltip_text = "Double-click to type a value"
+	row.add_child(value_edit)
 
-	var lock := CheckBox.new()
-	lock.custom_minimum_size.x = LOCK_WIDTH
-	lock.tooltip_text = "Lock this coordinate (solvers and playback will not move it)"
-	lock.button_pressed = info.get("locked", false)
+	# The L and C meanings live in the column header, not on every row: a
+	# one-letter label beside a checkbox is cramped at any density, and it made
+	# each box a different width, since Godot only reserves the icon-to-text
+	# separation for some of them.
+	var lock := _make_column_box(
+		"Lock this coordinate (solvers and playback will not move it)",
+		info.get("locked", false))
 	row.add_child(lock)
+
+	var clamp_box := _make_column_box(
+		"Clamp this coordinate to its range (bounds IK solutions)",
+		info.get("clamped", false))
+	row.add_child(clamp_box)
 
 	var entry := {
 		"container": row,
 		"slider": slider,
-		"value_label": value_label,
+		"value_edit": value_edit,
 		"lock": lock,
+		"clamp": clamp_box,
 		"rotational": rotational,
 		"name_label": name_label,
 	}
@@ -166,8 +194,55 @@ func _add_row(coord_name: String, info: Dictionary) -> Dictionary:
 
 	slider.value_changed.connect(_on_slider_changed.bind(coord_name))
 	lock.toggled.connect(_on_lock_toggled.bind(coord_name))
+	clamp_box.toggled.connect(_on_clamp_toggled.bind(coord_name))
+	value_edit.gui_input.connect(_on_value_gui_input.bind(coord_name))
+	value_edit.text_submitted.connect(
+		func(_text: String): _commit_value_edit(coord_name))
+	value_edit.focus_exited.connect(_commit_value_edit.bind(coord_name))
 
 	return entry
+
+
+## A bare checkbox sized to the L/C column. Text-free, so every row's boxes are
+## the same width and line up under their header.
+func _make_column_box(tooltip: String, pressed: bool) -> CheckBox:
+	var box := CheckBox.new()
+	box.custom_minimum_size.x = LOCK_WIDTH
+	box.tooltip_text = tooltip
+	box.button_pressed = pressed
+	return box
+
+
+## Header naming the two checkbox columns, aligned over them by mirroring the
+## row layout: name, slider, value, then one label per column.
+func _build_column_header() -> HBoxContainer:
+	var header := HBoxContainer.new()
+
+	var spacer := Control.new()
+	spacer.custom_minimum_size.x = LABEL_WIDTH
+	header.add_child(spacer)
+
+	var stretch := Control.new()
+	stretch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(stretch)
+
+	var value_spacer := Control.new()
+	value_spacer.custom_minimum_size.x = VALUE_WIDTH
+	header.add_child(value_spacer)
+
+	for column in [
+		["L", "Lock: solvers and playback leave this coordinate alone"],
+		["C", "Clamp: bound this coordinate to its range"],
+	]:
+		var label := Label.new()
+		label.text = column[0]
+		label.tooltip_text = column[1]
+		label.custom_minimum_size.x = LOCK_WIDTH
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_STOP
+		header.add_child(label)
+
+	return header
 
 
 ## Radians are the OpenSim storage unit; degrees are friendlier in a slider.
@@ -181,7 +256,67 @@ func _to_model(value: float, rotational: bool) -> float:
 
 func _set_value_text(entry: Dictionary, display_value: float) -> void:
 	var suffix: String = "°" if entry["rotational"] else " m"
-	(entry["value_label"] as Label).text = "%.2f%s" % [display_value, suffix]
+	(entry["value_edit"] as LineEdit).text = "%.2f%s" % [display_value, suffix]
+
+
+## Double-click arms the field for typing; every other event is the LineEdit's
+## own business. Escape restores the display without touching the model.
+func _on_value_gui_input(event: InputEvent, coord_name: String) -> void:
+	var entry: Dictionary = _rows.get(coord_name, {})
+	if entry.is_empty():
+		return
+	var edit := entry["value_edit"] as LineEdit
+	if event is InputEventMouseButton and event.pressed and event.double_click \
+			and event.button_index == MOUSE_BUTTON_LEFT:
+		_begin_value_edit(entry)
+	elif event is InputEventKey and event.pressed and edit.editable \
+			and event.keycode == KEY_ESCAPE:
+		edit.accept_event()
+		_cancel_value_edit(entry)
+
+
+func _begin_value_edit(entry: Dictionary) -> void:
+	var slider := entry["slider"] as HSlider
+	# A locked coordinate's slider is frozen; typing must not sneak past it.
+	if not slider.editable:
+		return
+	var edit := entry["value_edit"] as LineEdit
+	edit.editable = true
+	# Show the bare number, not "12.00°" -- what is selected is what you retype.
+	edit.text = "%.2f" % slider.value
+	edit.select_all()
+	edit.grab_focus()
+
+
+func _commit_value_edit(coord_name: String) -> void:
+	var entry: Dictionary = _rows.get(coord_name, {})
+	if entry.is_empty():
+		return
+	var edit := entry["value_edit"] as LineEdit
+	# Also the landing site for the focus_exited after a commit or cancel has
+	# already put the field back to read-only -- nothing left to do then.
+	if not edit.editable:
+		return
+	var slider := entry["slider"] as HSlider
+	var value := clampf(edit.text.to_float(), slider.min_value, slider.max_value)
+	edit.editable = false
+	# Route through the slider so the model write follows the exact path a drag
+	# takes. The unconditional refresh covers typed values that quantize to the
+	# slider's current step and therefore emit no value_changed.
+	slider.value = value
+	_set_value_text(entry, slider.value)
+	edit.release_focus()
+
+
+func _cancel_value_edit(entry: Dictionary) -> void:
+	var edit := entry["value_edit"] as LineEdit
+	edit.editable = false
+	_set_value_text(entry, (entry["slider"] as HSlider).value)
+	edit.release_focus()
+
+
+func _on_clamp_toggled(pressed: bool, coord_name: String) -> void:
+	ModelManager.set_coordinate_clamped(coord_name, pressed)
 
 
 func _on_row_gui_input(event: InputEvent, coord_name: String) -> void:

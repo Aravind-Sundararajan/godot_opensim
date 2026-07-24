@@ -88,7 +88,7 @@ func _on_model_loaded(model_name):
 func _on_model_info_ready(info: Dictionary):
 	# Report what OpenSim actually parsed, so a model that loads but is empty is
 	# visibly different from one that loaded properly.
-	status_label.text = "%s — %d bodies, %d coords, %d muscles, %d markers" % [
+	status_label.text = "%s -- %d bodies, %d coords, %d muscles, %d markers" % [
 		info.get("name", "?"), info.get("bodies", 0),
 		info.get("coordinates", 0), info.get("muscles", 0), info.get("markers", 0)]
 

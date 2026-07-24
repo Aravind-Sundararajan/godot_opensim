@@ -30,5 +30,8 @@ signal selection_changed(kind: String, item_name: String)
 
 ## Motion playback state.
 signal motion_loaded(info: Dictionary)
+## Ground reactions were loaded from an external file (or cleared, with an
+## empty payload). Carries {path, plates, frames, peak}.
+signal grf_loaded(info: Dictionary)
 signal playback_state_changed(playing: bool)
 signal playback_time_changed(time: float, frame_index: int)

@@ -126,6 +126,9 @@ func _run() -> void:
 	_test_drag_to_pose(probe_body)
 	_test_app_shell()
 	_test_contact_overlays()
+	_test_ground_reactions()
+	_test_other_contact_forces()
+	_test_muscle_activation()
 
 
 func _test_app_shell() -> void:
@@ -244,6 +247,77 @@ func _test_app_shell() -> void:
 	# Natural sort: muscle2 must come before muscle10, not after it.
 	_check(OSimCategoryMenu._natural_less("muscle2", "muscle10"),
 		"dropdown sorts numbered items naturally")
+
+	# Past SEARCH_THRESHOLD the dropdown swaps for a filterable panel. Drive it
+	# on a scratch menu with a synthetic 60-item list so a gait-sized category
+	# is covered without loading a gait model.
+	var big_menu := OSimCategoryMenu.new()
+	app.add_child(big_menu)
+	big_menu.setup("scratch", "Scratch")
+	var big_names := PackedStringArray()
+	for i in 60:
+		big_names.append("muscle%d" % (i + 1))
+	big_menu.set_items(big_names)
+	_check(big_menu.uses_search(), "a 60-item list gets the search panel")
+	big_menu._ensure_search_panel()
+	big_menu._rebuild_search_list()
+	_check(big_menu._search_list.get_child_count() == 60,
+		"search panel lists every item unfiltered")
+	big_menu.set_filter("muscle1")
+	# "muscle1" matches muscle1, muscle10..muscle19: 11 entries.
+	_check(big_menu._search_list.get_child_count() == 11,
+		"typing in the filter narrows the list")
+	var filtered_popup_items := big_menu.get_popup().get_item_count()
+	_check(filtered_popup_items == 3 + 11,
+		"the classic popup honours the same filter")
+	big_menu.set_filter("zzz")
+	_check(big_menu._search_list.get_child_count() == 1
+		and big_menu._search_list.get_child(0) is Label,
+		"an unmatched filter shows 'No matches' instead of an empty hole")
+	big_menu.set_filter("")
+	var toggled_events: Array = []
+	big_menu.item_toggled.connect(func(cat, item, vis): toggled_events.append([cat, item, vis]))
+	big_menu._toggle_item("muscle3", false)
+	_check(big_menu.visible_item_count() == 59,
+		"toggling from the search panel hides the item")
+	_check(toggled_events.size() == 1 and toggled_events[0][1] == "muscle3"
+		and toggled_events[0][2] == false,
+		"search-panel toggles emit the same item_toggled signal")
+	big_menu.queue_free()
+
+	print("\n== body mass centers ==")
+	var mass_centers: Dictionary = ModelManager.compute_mass_centers()
+	_check(mass_centers.size() == ModelManager.get_body_names().size(),
+		"compute_mass_centers covers every body")
+	var com_probe: String = ModelManager.get_body_names()[0]
+	var com_pos: Vector3 = mass_centers[com_probe]
+	var body_transforms: Dictionary = ModelManager.compute_transforms()["bodies"]
+	var some_com_off_origin := false
+	for com_body in mass_centers:
+		if not (mass_centers[com_body] as Vector3).is_equal_approx(
+				(body_transforms[com_body] as Transform3D).origin):
+			some_com_off_origin = true
+	_check(some_com_off_origin,
+		"at least one COM is off its body origin (origins sit at the joint)")
+
+	_check(not app_scene.is_category_visible(OpenSimScene.CATEGORY_MASS_CENTERS),
+		"mass centers default to hidden")
+	var com_nodes: Dictionary = app_scene._nodes_for(OpenSimScene.CATEGORY_MASS_CENTERS)
+	_check(com_nodes.size() == ModelManager.get_body_names().size(),
+		"one COM sphere per body")
+	app_scene.set_category_visible(OpenSimScene.CATEGORY_MASS_CENTERS, true)
+	app_scene.refresh_from_model()
+	_check((com_nodes[com_probe] as Node3D).position.is_equal_approx(com_pos),
+		"a shown COM sphere sits at the computed mass centre")
+	var com_sphere := com_nodes[com_probe] as MeshInstance3D
+	var com_colour := (com_sphere.material_override as StandardMaterial3D).albedo_color
+	_check(com_colour.is_equal_approx(Color(1.0, 0.843, 0.0)),
+		"COM spheres are gold, matching the reference")
+	var com_menu: OSimCategoryMenu = app.get_node("%ToggleMassCenters")
+	_check(com_menu != null
+		and com_menu.visible_item_count() == ModelManager.get_body_names().size(),
+		"toolbar dropdown lists every body's mass centre")
+	app_scene.set_category_visible(OpenSimScene.CATEGORY_MASS_CENTERS, false)
 
 	var activation_toggle: CheckButton = app.get_node("%ToggleActivation")
 	activation_toggle.button_pressed = true
@@ -466,6 +540,75 @@ func _test_app_shell() -> void:
 			app.apply_view_preset(OSimViewPresets.STUDIO)
 			appearance.refresh()
 
+		print("\n== per-category appearance ==")
+		# Same discipline as the rest of the panel: a control writes a field on
+		# the settings resource and calls apply(); nothing touches a material.
+		var settings: OSimViewSettings = presentation.settings
+		var base_marker := app_scene.get_category_base_color(
+			OpenSimScene.CATEGORY_MARKERS)
+		_check(base_marker.is_equal_approx(OSimMarkerVisualizer.MARKER_COLOR),
+			"scene reports a category's built-in colour")
+
+		settings.set_category_override(
+			OpenSimScene.CATEGORY_MARKERS, "color", Color(0.1, 0.2, 0.9))
+		presentation.apply()
+		var marker_node := app_scene.get_marker_node(
+			ModelManager.get_marker_names()[0]) as MeshInstance3D
+		var marker_material := marker_node.material_override as StandardMaterial3D
+		_check(marker_material.albedo_color.is_equal_approx(Color(0.1, 0.2, 0.9, 1.0)),
+			"a category colour override reaches the material")
+
+		# Opacity is a separate field, and must flip the material to alpha --
+		# a material built opaque stays opaque otherwise.
+		settings.set_category_override(OpenSimScene.CATEGORY_MARKERS, "opacity", 0.4)
+		presentation.apply()
+		_check(is_equal_approx(marker_material.albedo_color.a, 0.4),
+			"an opacity override reaches the material")
+		_check(marker_material.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA,
+			"an opaque material is switched to alpha when made translucent")
+
+		# One category's override must not bleed into another's, even though
+		# most visualizers hand every node the same shared material.
+		var joint_node := app_scene.get_joint_node(
+			ModelManager.get_joint_names()[0])
+		var joint_meshes := joint_node.find_children("*", "MeshInstance3D", true, false)
+		if joint_node is MeshInstance3D:
+			joint_meshes.append(joint_node)
+		var joint_material := (joint_meshes[0] as MeshInstance3D).material_override as StandardMaterial3D
+		_check(not joint_material.albedo_color.is_equal_approx(Color(0.1, 0.2, 0.9, 1.0)),
+			"an override stays inside its own category")
+
+		# Size only applies to glyph categories; Bodies carry offset geometry
+		# that scaling would slide away from its frame.
+		settings.set_category_override(OpenSimScene.CATEGORY_MARKERS, "size", 2.0)
+		presentation.apply()
+		_check(marker_node.scale.is_equal_approx(Vector3.ONE * 2.0),
+			"a size override scales the glyph")
+		settings.set_category_override(OpenSimScene.CATEGORY_BODIES, "size", 3.0)
+		presentation.apply()
+		var sized_body := app_scene.get_body_node(ModelManager.get_body_names()[0])
+		_check(sized_body.scale.is_equal_approx(Vector3.ONE),
+			"Bodies take no size override")
+
+		# Clearing restores the visualizer's own look rather than a guess at it.
+		settings.category_appearance.erase(OpenSimScene.CATEGORY_MARKERS)
+		presentation.apply()
+		_check(marker_material.albedo_color.is_equal_approx(base_marker),
+			"clearing an override restores the built-in colour")
+		_check(marker_node.scale.is_equal_approx(Vector3.ONE),
+			"clearing an override restores the glyph size")
+
+		# Overrides ride the same config file as the rest of the appearance.
+		settings.set_category_override(
+			OpenSimScene.CATEGORY_MUSCLES, "opacity", 0.5)
+		var round_tripped := OSimViewSettings.new()
+		round_tripped.from_dict(settings.to_dict())
+		_check(is_equal_approx(float(round_tripped.category_override(
+			OpenSimScene.CATEGORY_MUSCLES).get("opacity", 0.0)), 0.5),
+			"category overrides survive a settings round-trip")
+		settings.category_appearance.clear()
+		presentation.apply()
+
 	print("
 == camera chrome ==")
 	# Six orthogonal views plus isometric, matching osim_render's set so
@@ -474,17 +617,33 @@ func _test_app_shell() -> void:
 		app.apply_view(preset)
 	_check(app.VIEW_PRESETS.size() == 7, "seven view presets are offered")
 
+	# The app eases presets through the _process lerp (immediate=false), so
+	# same-frame assertions read the lerp target, not the eased-in rotation.
 	var cam: Camera3D = app.get_node("%ModelViewer/Camera3D")
 	app.apply_view("front")
-	var front_rotation := cam.rotation
+	var front_rotation: Vector3 = cam.target_rotation
 	app.apply_view("back")
-	_check(not cam.rotation.is_equal_approx(front_rotation),
+	_check(not cam.target_rotation.is_equal_approx(front_rotation),
 		"back is a different view from front")
 	app.apply_view("left")
-	var left_rotation := cam.rotation
+	var left_rotation: Vector3 = cam.target_rotation
 	app.apply_view("right")
-	_check(not cam.rotation.is_equal_approx(left_rotation),
+	_check(not cam.target_rotation.is_equal_approx(left_rotation),
 		"left and right are opposite views")
+
+	# The eased path must not snap: the readback rotation stays wherever the
+	# lerp had it this frame while the target moves. The default (immediate)
+	# path must keep snapping -- it is what this suite relies on everywhere.
+	cam.apply_preset("front", app_scene.compute_bounds())
+	var eased_start: Vector3 = cam.rotation
+	cam.apply_preset("back", app_scene.compute_bounds(), false)
+	_check(cam.rotation.is_equal_approx(eased_start),
+		"an eased preset leaves the camera to the lerp")
+	_check(cam.target_rotation.is_equal_approx(Vector3(0.0, PI, 0.0)),
+		"an eased preset still sets the lerp target")
+	cam.apply_preset("back", app_scene.compute_bounds())
+	_check(cam.rotation.is_equal_approx(cam.target_rotation),
+		"an immediate preset lands the same frame")
 
 	# Orthographic drops perspective foreshortening, so limb lengths stay
 	# comparable across the frame -- the reason it matters for figures.
@@ -601,7 +760,7 @@ func _test_app_shell() -> void:
 
 	print("\n== app polish: presets, persistence (GUI step 6) ==")
 	app.apply_view("right")
-	_check(camera.rotation.is_equal_approx(Vector3(0.0, PI / 2.0, 0.0)),
+	_check(camera.target_rotation.is_equal_approx(Vector3(0.0, PI / 2.0, 0.0)),
 		"right preset orients the camera")
 	_check(camera.camera_pivot.is_equal_approx(app_scene.compute_bounds().get_center()),
 		"preset frames the model bounds")
@@ -616,6 +775,93 @@ func _test_app_shell() -> void:
 	geometry_edit.text = "changed_by_test"
 	app._load_settings()
 	_check(geometry_edit.text != "changed_by_test", "settings restore overwrites the fields")
+
+	print("\n== pin root ==")
+	# Arm26 is welded to ground -- no floating base, so the button must hide
+	# rather than sit there as a no-op.
+	var pin_root: CheckButton = app.get_node("%PinRootButton")
+	_check(ModelManager.get_free_root_coordinates().is_empty(),
+		"Arm26 reports no free root")
+	_check(not pin_root.visible, "Pin Root is hidden without a 6-DOF base")
+
+	# The union logic is model-independent: fake a floating base and check the
+	# drag controller's pin list merges row pins with the root coordinates.
+	var app_drag: OSimDragPoseController = app.get_node("%DragPoseController")
+	app._root_coordinates = PackedStringArray(["tx", "ty", "tz", "rx", "ry", "rz"])
+	pin_root.button_pressed = true
+	_check(app_drag.pinned_coordinates.size() == 6,
+		"Pin Root pins the six base coordinates")
+	app._coordinate_panel.set_coordinate_pinned(
+		ModelManager.get_coordinate_names()[0], true)
+	_check(app_drag.pinned_coordinates.size() == 7,
+		"row pins and the root pin merge")
+	pin_root.button_pressed = false
+	_check(app_drag.pinned_coordinates.size() == 1,
+		"unpinning the root keeps the row pin")
+	app._coordinate_panel.set_coordinate_pinned(
+		ModelManager.get_coordinate_names()[0], false)
+	app._root_coordinates = PackedStringArray()
+
+	print("\n== geometry search paths ==")
+	# A model's own Geometry folder always leads; user-added folders follow,
+	# newest first, so pointing at a shared library once fixes later models too.
+	var arm26_geometry := ModelManager.get_geometry_path()
+	ModelManager.set_geometry_search_paths(PackedStringArray())
+	ModelManager.add_geometry_search_path("F:/shared/GeometryA")
+	ModelManager.add_geometry_search_path("F:/shared/GeometryB")
+	var search := ModelManager.get_geometry_search_paths()
+	_check(search.size() == 3 and search[0] == arm26_geometry,
+		"the model's own geometry folder leads the search list")
+	_check(search[1] == "F:/shared/GeometryB",
+		"the most recently added folder is searched first")
+	ModelManager.add_geometry_search_path("F:/shared/GeometryA")
+	_check(ModelManager.get_user_geometry_search_paths().size() == 2,
+		"re-adding a folder moves it rather than duplicating it")
+	_check(not arm26_geometry in ModelManager.get_user_geometry_search_paths(),
+		"the model's own folder is not persisted as a user search path")
+	ModelManager.add_geometry_search_path("   ")
+	_check(ModelManager.get_user_geometry_search_paths().size() == 2,
+		"a blank folder is ignored")
+
+	app._save_settings()
+	var geometry_config := ConfigFile.new()
+	geometry_config.load("user://osim_app.cfg")
+	_check(geometry_config.get_value(
+		"paths", "geometry_search_paths", PackedStringArray()).size() == 2,
+		"user search paths persist in the config")
+	ModelManager.set_geometry_search_paths(PackedStringArray())
+
+	print("\n== recent files ==")
+	# Loads earlier in this run should have registered themselves already.
+	_check(app._recent_models.size() >= 1
+		and String(app._recent_models[0]).get_file() == "arm26.osim",
+		"the loaded model heads the recent-models list")
+	_check(app._recent_motions.size() >= 1,
+		"the loaded motion registered in the recent-motions list")
+	_check(app._recent_models_popup.get_item_count() == app._recent_models.size(),
+		"recent-models submenu mirrors the list")
+	_check(app._recent_models_popup.get_item_text(0) == "arm26.osim",
+		"submenu shows the bare filename")
+	_check(config.get_value("paths", "recent_models", PackedStringArray()).size()
+		== app._recent_models.size(), "recent models persist in the config")
+
+	# List discipline: max 10, most-recent-first, re-opening moves not copies.
+	var pushed := PackedStringArray()
+	for i in 12:
+		pushed = app._push_recent(pushed, "m%d.osim" % i)
+	_check(pushed.size() == 10, "recent list caps at 10")
+	_check(pushed[0] == "m11.osim", "most recent entry comes first")
+	pushed = app._push_recent(pushed, "m5.osim")
+	_check(pushed.size() == 10 and pushed[0] == "m5.osim"
+		and pushed.count("m5.osim") == 1,
+		"re-opening moves an entry to the front without duplicating")
+
+	# Empty lists show a disabled placeholder, not a bare popup.
+	var scratch_popup := PopupMenu.new()
+	app._rebuild_recent_popup(scratch_popup, PackedStringArray(), "(no recent models)")
+	_check(scratch_popup.get_item_count() == 1 and scratch_popup.is_item_disabled(0),
+		"an empty list shows a disabled placeholder")
+	scratch_popup.free()
 
 	# The 3D render target has to track the panel showing it. A fixed SubViewport
 	# size letterboxes the render into dead bands at every other aspect ratio --
@@ -673,8 +919,18 @@ func _test_contact_overlays() -> void:
 	_check(radii_ok, "contact radii match their geometry type")
 
 	var forces := ModelManager.compute_forces()
-	print("  forces: %d entries" % forces.size())
+	print("  forces: %d entries %s" % [forces.size(), str(forces.map(func(f): return f.get("name")))])
 	_check(forces.size() > 0, "contact forces extracted")
+
+	# Each foot carries two contact spheres (heel + front). Drawn per-sphere they
+	# make two half-length arrows where the GRF overlay makes one, reading as "too
+	# small". The glue now sums SmoothSphere forces per body, so this model draws
+	# one arrow per foot, named for the calcn body rather than per contact force.
+	var force_names := forces.map(func(f): return String(f.get("name", "")))
+	_check(force_names.has("calcn_r") and force_names.has("calcn_l"),
+		"SmoothSphere contact forces are aggregated per foot body")
+	_check(not force_names.has("contactHeel_r"),
+		"individual contact spheres are not drawn as separate arrows")
 
 	var forces_ok := true
 	for f in forces:
@@ -701,6 +957,11 @@ func _test_contact_overlays() -> void:
 	_check(drawn <= OSimForceVisualizer.MAX_LEN,
 		"arrow length stays capped under a force blow-up")
 
+	# The 2D gait model's base is a 3-DOF PlanarJoint. Pin Root is strictly for
+	# 6-DOF free bases, so this model must not offer one.
+	_check(ModelManager.get_free_root_coordinates().is_empty(),
+		"a planar (3-DOF) base is not reported as a free root")
+
 	_test_contact_mesh()
 
 
@@ -721,6 +982,13 @@ func _test_contact_mesh() -> void:
 		_check(false, "contact-mesh model loads")
 		return
 	_check(true, "contact-mesh model loads")
+
+	# This model's ball hangs off a ground-attached FreeJoint -- the exact shape
+	# Pin Root exists for. Six coordinates, straight from the joint's state paths.
+	var root_coords := ModelManager.get_free_root_coordinates()
+	print("  free root coordinates: %s" % str(root_coords))
+	_check(root_coords.size() == 6,
+		"a ground-attached FreeJoint reports six root coordinates")
 
 	var contacts := ModelManager.compute_contact_geometry()
 	var meshes := []
@@ -791,6 +1059,288 @@ func _test_contact_mesh() -> void:
 	_check(vertices > 0, "a loaded contact mesh has real vertices, not an empty surface")
 
 	container.queue_free()
+
+
+## Ground reactions come from a file, not the model, so they are the one overlay
+## driven by playback time rather than by state. Both source shapes are covered:
+## a bare .mot (plates discovered from column names) and an ExternalLoads .xml
+## (plates named, with the datafile resolved relative to the .xml).
+const GRF_MOT := "F:/dev/Godot/osim_ext/opensim-core/Applications/CMC/test/gait10dof18musc_subject01_walk_grf.mot"
+const GRF_XML := "F:/dev/Godot/osim_ext/opensim-core/Applications/CMC/test/gait10dof18musc_subject01_walk_grf.xml"
+
+
+func _test_ground_reactions() -> void:
+	print("\n== ground reactions ==")
+	if not FileAccess.file_exists(GRF_MOT):
+		print("  SKIP  GRF sample not present at %s" % GRF_MOT)
+		return
+
+	var loader := OSimGrfLoader.new()
+
+	# -- bare .mot: plates discovered from the column naming convention --------
+	var data := loader.load_grf(GRF_MOT)
+	_check(data != null, "a bare GRF .mot loads")
+	if data == null:
+		return
+	print("  %d plates %s, %d frames, peak %.0f N" % [
+		data.plate_count(), str(data.plate_names()), data.frame_count(),
+		data.peak_magnitude()])
+	# This file carries two plates: ground_force_v* and 1_ground_force_v*.
+	_check(data.plate_count() == 2, "both force plates are discovered")
+	_check(data.frame_count() > 100, "every data row is read")
+	# A walking trial peaks around one body weight; anything near zero means the
+	# columns were paired wrongly, and a huge number means a units mix-up.
+	_check(data.peak_magnitude() > 100.0 and data.peak_magnitude() < 5000.0,
+		"peak force is physically plausible for a walking trial")
+
+	# Torque columns share the force prefix (ground_torque_x, not ..._vx), so a
+	# sloppy match would invent a third plate out of them.
+	_check(not "ground_torque" in data.plate_names(),
+		"torque columns are not mistaken for a plate")
+
+	# -- sampling ------------------------------------------------------------
+	var mid := (data.start_time() + data.end_time()) * 0.5
+	var sampled := data.sample(mid)
+	_check(sampled.size() > 0, "sampling mid-trial yields loaded plates")
+	var entry: Dictionary = sampled[0]
+	_check(entry.has("point") and entry.has("vector") and entry.has("magnitude"),
+		"a sample carries point, vector and magnitude")
+	_check(is_equal_approx(float(entry["magnitude"]), (entry["vector"] as Vector3).length()),
+		"magnitude matches its vector")
+	# Vertical dominates in gait; if the axes were shuffled this fails.
+	_check(absf((entry["vector"] as Vector3).y) > absf((entry["vector"] as Vector3).x),
+		"the vertical component dominates, so axes are not shuffled")
+
+	# An unloaded plate must be dropped, not drawn as a stub at a meaningless
+	# centre of pressure.
+	var quiet := data.sample(data.start_time(), 1e9)
+	_check(quiet.is_empty(), "plates below the threshold are omitted")
+
+	# Interpolation between rows, and clamping outside the recorded range.
+	var before := data.sample(data.start_time() - 10.0)
+	var after := data.sample(data.end_time() + 10.0)
+	_check(before.size() >= 0 and after.size() >= 0, "sampling outside the range is safe")
+
+	# -- ExternalLoads .xml: named plates, datafile resolved beside the xml ----
+	if FileAccess.file_exists(GRF_XML):
+		var from_xml := loader.load_grf(GRF_XML)
+		_check(from_xml != null, "an ExternalLoads .xml loads")
+		if from_xml != null:
+			print("  xml plates: %s" % str(from_xml.plate_names()))
+			_check(from_xml.plate_count() == 2, "the xml's two ExternalForces are read")
+			_check("right" in from_xml.plate_names() and "left" in from_xml.plate_names(),
+				"plates take their names from the xml, not the columns")
+			_check(String(from_xml.plates[0].get("body", "")).begins_with("calcn"),
+				"applied_to_body is carried through")
+			_check(from_xml.source_path == GRF_XML,
+				"the xml is reported as the source, since that is what was opened")
+			_check(from_xml.frame_count() == data.frame_count(),
+				"the xml resolves to the same datafile the bare load used")
+
+	# -- auto-discovery beside a motion --------------------------------------
+	var found := OSimGrfLoader.find_beside_motion(GRF_MOT)
+	_check(found.get_extension().to_lower() == "xml",
+		"an ExternalLoads .xml is preferred over a bare .mot when both sit together")
+
+	# -- through ModelManager, which is what the scene reads ------------------
+	if not ModelManager.has_model():
+		return
+	_check(not ModelManager.has_ground_reactions(), "no GRF is loaded by default")
+	_check(ModelManager.load_ground_reactions(GRF_MOT), "ModelManager loads a GRF")
+	_check(ModelManager.has_ground_reactions(), "ModelManager reports it")
+	_check(ModelManager.get_grf_plate_names().size() == 2,
+		"plate names reach the category dropdown")
+
+	ModelManager.set_grf_time(mid)
+	var computed := ModelManager.compute_ground_reactions()
+	_check(computed.size() > 0, "compute_ground_reactions samples at the set time")
+
+	# The overlay is measured data: changing the pose must not change it.
+	var before_pose: Array = ModelManager.compute_ground_reactions()
+	var coord_names := ModelManager.get_coordinate_names()
+	if coord_names.size() > 0:
+		var info := ModelManager.get_coordinate_info(coord_names[0])
+		ModelManager.set_coordinate_value(coord_names[0], float(info["max"]) * 0.5)
+		var after_pose: Array = ModelManager.compute_ground_reactions()
+		_check(after_pose.size() == before_pose.size()
+			and (after_pose[0]["vector"] as Vector3).is_equal_approx(
+				before_pose[0]["vector"] as Vector3),
+			"measured forces are unaffected by the model's pose")
+
+	# Scrubbing the clock does change it.
+	ModelManager.set_grf_time(data.start_time())
+	var at_start: Array = ModelManager.compute_ground_reactions()
+	ModelManager.set_grf_time(mid)
+	var at_mid: Array = ModelManager.compute_ground_reactions()
+	var moved := at_start.size() != at_mid.size()
+	if not moved and at_start.size() > 0:
+		moved = not (at_start[0]["vector"] as Vector3).is_equal_approx(
+			at_mid[0]["vector"] as Vector3)
+	_check(moved, "scrubbing playback time changes the sampled forces")
+
+	ModelManager.clear_ground_reactions()
+	_check(not ModelManager.has_ground_reactions(), "GRF can be cleared")
+	_check(ModelManager.compute_ground_reactions().is_empty(),
+		"a cleared GRF samples to nothing")
+
+	# A GRF belongs to one subject; loading another model must drop it.
+	ModelManager.load_ground_reactions(GRF_MOT)
+	ModelManager.load_model(ProjectSettings.globalize_path(MODEL))
+	_check(not ModelManager.has_ground_reactions(),
+		"loading a different model clears the previous subject's GRF")
+
+
+## SmoothSphereHalfSpaceForce is the Moco convention and has its own path in the
+## glue. The two older families report a different record layout -- one 6-tuple
+## per contact geometry, no point column, and the *same* body resultant repeated
+## for every geometry on that body -- so they need their own handling. These two
+## test models are the smallest thing that exercises each.
+const BALL_HUNT_CROSSLEY := "F:/dev/Godot/osim_ext/opensim-core/OpenSim/Simulation/Test/BouncingBall_HuntCrossley.osim"
+const BALL_ELASTIC_FOUNDATION := "F:/dev/Godot/osim_ext/opensim-core/OpenSim/Simulation/Test/BouncingBallModelEF.osim"
+
+
+func _test_other_contact_forces() -> void:
+	print("\n== HuntCrossley / ElasticFoundation contacts ==")
+	var models := PackedStringArray([BALL_HUNT_CROSSLEY, BALL_ELASTIC_FOUNDATION])
+	for path in models:
+		var label := path.get_file()
+		if not FileAccess.file_exists(path):
+			print("  SKIP  %s not present" % label)
+			continue
+		if not ModelManager.load_model(path, "", false):
+			_check(false, "%s loads" % label)
+			continue
+
+		var forces: Array = ModelManager.compute_forces()
+		print("  %s -> %d force entries" % [label, forces.size()])
+		for f in forces:
+			print("    %s point=%s |F|=%.1f" % [f["name"], f["point"], f["magnitude"]])
+		_check(forces.size() > 0, "%s reports a contact force" % label)
+		if forces.is_empty():
+			continue
+
+		# Every contact names both sides. Ground takes the equal-and-opposite
+		# reaction, which would draw a second identical arrow at the world
+		# origin, so only the moving body is drawn.
+		_check(forces.size() == 1, "%s draws one arrow, not an action/reaction pair" % label)
+
+		var entry: Dictionary = forces[0]
+		_check(entry.has("point") and entry.has("vector") and entry.has("magnitude"),
+			"%s entry carries point, vector and magnitude" % label)
+		_check(float(entry["magnitude"]) > 1.0,
+			"%s force is non-trivial at the resting pose" % label)
+
+		# The old generic parser had no point column to work from and fell back
+		# to the body origin. Rooting at the contact geometry means the arrow
+		# tracks the body that carries it.
+		var tx_name := ""
+		for coord_name in ModelManager.get_coordinate_names():
+			if coord_name.to_lower().ends_with("tx"):
+				tx_name = coord_name
+		if tx_name.is_empty():
+			continue
+		var before: Vector3 = forces[0]["point"]
+		ModelManager.set_coordinate_value(tx_name, 0.35)
+		ModelManager.realize_position()
+		var moved: Array = ModelManager.compute_forces()
+		_check(moved.size() == 1, "%s still reports one arrow after moving" % label)
+		if moved.is_empty():
+			continue
+		var after: Vector3 = moved[0]["point"]
+		print("    application point %s -> %s" % [before, after])
+		_check(is_equal_approx(after.x - before.x, 0.35),
+			"%s roots the arrow at the contact geometry, so it tracks the body" % label)
+
+
+## Muscle activation colouring is driven by a states .sto, whose activation
+## columns are a state variable -- not a coordinate. The bug this covers: the
+## loader dropped those columns and playback only wrote coordinates, so the
+## model kept its default activation and the toggle did nothing. The whole path
+## (loader keeps them -> playback writes them -> the read reflects the file) is
+## exercised here.
+const GAIT_MUSCLE_MODEL := "F:/dev/Godot/osim_ext/opensim-core/Applications/CMC/test/gait10dof18musc_subject01.osim"
+const GAIT_STATES := "F:/dev/Godot/osim_ext/opensim-core/Applications/CMC/test/gait10dof18musc_std_walk_subject_states_unix.sto"
+
+
+func _test_muscle_activation() -> void:
+	print("\n== muscle activation from states ==")
+	if not FileAccess.file_exists(GAIT_MUSCLE_MODEL) or not FileAccess.file_exists(GAIT_STATES):
+		print("  SKIP  gait muscle model / states not present")
+		return
+
+	if not ModelManager.load_model(GAIT_MUSCLE_MODEL, "", false):
+		_check(false, "gait muscle model loads")
+		return
+
+	# The loader must keep activation columns (filtered to this model's muscles).
+	var loader := OSimMotionLoader.new()
+	var data := loader.load_motion(GAIT_STATES,
+		ModelManager.get_coordinate_names(),
+		ModelManager.get_coordinate_motion_types(),
+		ModelManager.get_muscle_names())
+	_check(data != null, "states file loads as a motion")
+	if data == null:
+		return
+	print("  activation columns kept: %d" % data.activation_columns.size())
+	_check(data.has_activations(), "activation columns are kept, not dropped")
+	_check(data.activation_columns.has("/forceset/soleus_r/activation"),
+		"an activation column is keyed by its state-variable path")
+
+	# Applying a frame must drive the model's activation off its default. Read a
+	# muscle whose file activation is well above the resting default.
+	var player := OSimMotionPlayer.new()
+	add_child(player)
+	player.set_motion(data)   # applies the first frame
+
+	# Default (unloaded) activation for comparison: reload the model fresh.
+	ModelManager.load_model(GAIT_MUSCLE_MODEL, "", false)
+	var defaults := ModelManager.compute_muscle_activations()
+	var default_spread := _spread(defaults)
+	# Re-apply the motion to the fresh model.
+	player.set_motion(data)
+
+	var mid := (data.start_time() + data.end_time()) * 0.5
+	player.seek(mid)
+	var at_mid := ModelManager.compute_muscle_activations()
+	print("  activation spread: default %.4f -> from-states %.4f" % [
+		default_spread, _spread(at_mid)])
+	# A real trial has muscles at very different activations; the default state
+	# has them all at the same equilibrium, so the spread is what proves the file
+	# actually reached the model.
+	_check(_spread(at_mid) > default_spread + 0.05,
+		"activations from the states file vary across muscles, unlike the default")
+
+	# The applied value must match the file, not merely be non-default.
+	var soleus := ModelManager.compute_muscle_activations().get("soleus_r", -1.0)
+	var file_soleus: float = data.sample_activations(mid).get("/forceset/soleus_r/activation", -1.0)
+	print("  soleus_r: model %.4f vs file %.4f" % [soleus, file_soleus])
+	_check(absf(soleus - file_soleus) < 0.02,
+		"the model's activation matches the file at the sampled time")
+
+	# And it must track playback: a different time gives different activations.
+	player.seek(data.start_time())
+	var at_start := ModelManager.compute_muscle_activations()
+	var moved := false
+	for name in at_start:
+		if absf(float(at_start[name]) - float(at_mid.get(name, 0.0))) > 0.01:
+			moved = true
+			break
+	_check(moved, "scrubbing changes the activations, so playback drives them")
+
+	player.queue_free()
+
+
+## Max minus min of a {name: float} map -- how spread out the values are.
+func _spread(values: Dictionary) -> float:
+	if values.is_empty():
+		return 0.0
+	var lo := INF
+	var hi := -INF
+	for key in values:
+		var v := float(values[key])
+		lo = minf(lo, v)
+		hi = maxf(hi, v)
+	return hi - lo
 
 
 func _test_drag_to_pose(probe_body: String) -> void:
@@ -1083,6 +1633,53 @@ func _test_muscles(coords: PackedStringArray) -> void:
 			break
 	print("  path point[0]: %s -> %s" % [before[0], after[0]])
 	_check(changed, "muscle path follows coordinate changes")
+
+	# Wrap arcs: a point lying on a wrap surface used to come back as a single
+	# via point, so the muscle straight-lined across the cylinder. The glue now
+	# samples the arc (opensim-gui's 8-points-per-wrap-object budget), so a
+	# wrapped muscle carries a run of points that visibly curves.
+	ModelManager.realize_position()
+	var most_curved := ""
+	var most_curvature := 0.0
+	var longest_path := 0
+	for muscle_name in muscle_names:
+		var muscle_path: PackedVector3Array = model.getMusclePath(muscle_name, state)
+		longest_path = maxi(longest_path, muscle_path.size())
+		most_curvature = maxf(most_curvature, _max_turn_angle(muscle_path))
+		if is_equal_approx(most_curvature, _max_turn_angle(muscle_path)):
+			most_curved = muscle_name
+	print("  longest muscle path: %d points; sharpest turn %.1f deg in '%s'" % [
+		longest_path, rad_to_deg(most_curvature), most_curved])
+	# Arm26's triceps wrap the humerus cylinder. Without arc sampling no path
+	# exceeds a handful of via points.
+	_check(longest_path >= 8,
+		"a wrapped muscle path carries sampled arc points, not one via point")
+	_check(most_curvature > 0.01,
+		"the sampled arc actually curves rather than straight-lining")
+
+	# Arc points are in the wrap point's parent frame and must be transformed to
+	# ground; a missed transform leaves them clustered near the origin.
+	var stray := false
+	for muscle_name in muscle_names:
+		var muscle_path: PackedVector3Array = model.getMusclePath(muscle_name, state)
+		for i in range(1, muscle_path.size()):
+			if muscle_path[i].distance_to(muscle_path[i - 1]) > 0.5:
+				stray = true
+	_check(not stray,
+		"consecutive path points stay close (arc points are in ground frame)")
+
+
+## Largest angle between consecutive segments of a polyline, in radians. A
+## straight line through a wrap surface scores ~0; a sampled arc bends.
+func _max_turn_angle(path: PackedVector3Array) -> float:
+	var worst := 0.0
+	for i in range(1, path.size() - 1):
+		var a := path[i] - path[i - 1]
+		var b := path[i + 1] - path[i]
+		if a.length_squared() < 1e-12 or b.length_squared() < 1e-12:
+			continue
+		worst = maxf(worst, a.angle_to(b))
+	return worst
 
 
 ## Same idea as _winding_sign but for a closed shape rather than a tube: +1 if
@@ -1425,6 +2022,57 @@ func _test_coordinate_panel(coords: PackedStringArray) -> void:
 	ModelManager.apply_coordinates({coords[0]: min_in_model})
 	panel.sync_from_model()
 	_check(is_equal_approx(slider.value, slider.min_value), "sync_from_model updates slider")
+
+	# Lock and clamp ride the same row: L freezes the slider, C writes through
+	# to Coordinate::setClamped.
+	var entry: Dictionary = panel._rows[coords[0]]
+	_check(entry.has("clamp") and entry["clamp"] is CheckBox,
+		"each row carries a clamp checkbox")
+	var was_clamped: bool = ModelManager.get_coordinate_info(coords[0])["clamped"]
+	(entry["clamp"] as CheckBox).button_pressed = not was_clamped
+	_check(ModelManager.get_coordinate_info(coords[0])["clamped"] == (not was_clamped),
+		"clamp checkbox writes through to the model")
+	(entry["clamp"] as CheckBox).button_pressed = was_clamped
+
+	# The value cell is a LineEdit: read-only until double-clicked, committing
+	# through the same path a slider drag takes, clamped to the range.
+	var value_edit := entry["value_edit"] as LineEdit
+	_check(value_edit != null and not value_edit.editable,
+		"value cell is a read-only LineEdit at rest")
+	panel._begin_value_edit(entry)
+	_check(value_edit.editable, "double-click arms the value cell for typing")
+	var mid := (slider.min_value + slider.max_value) * 0.5
+	value_edit.text = "%.4f" % mid
+	panel._commit_value_edit(coords[0])
+	_check(not value_edit.editable, "commit returns the cell to read-only")
+	_check(absf(slider.value - mid) <= slider.step + 0.0001,
+		"typed value drives the slider (and so the model)")
+	var mid_in_model: float = deg_to_rad(slider.value) if rotational else slider.value
+	_check(is_equal_approx(ModelManager.get_coordinate_value(coords[0]), mid_in_model),
+		"typed value reaches the model")
+
+	# Out-of-range input clamps instead of erroring or escaping the range.
+	panel._begin_value_edit(entry)
+	value_edit.text = "%.4f" % (slider.max_value + 1000.0)
+	panel._commit_value_edit(coords[0])
+	_check(is_equal_approx(slider.value, slider.max_value),
+		"typed values clamp to the coordinate range")
+
+	# Escape cancels: display restored, model untouched.
+	var before_cancel := slider.value
+	panel._begin_value_edit(entry)
+	value_edit.text = "12345"
+	panel._cancel_value_edit(entry)
+	_check(not value_edit.editable and is_equal_approx(slider.value, before_cancel),
+		"escape cancels the edit without touching the model")
+	_check(not value_edit.text.begins_with("12345"),
+		"cancel restores the displayed value")
+
+	# A locked coordinate must refuse to arm -- the lock is the whole point.
+	(entry["lock"] as CheckBox).button_pressed = true
+	panel._begin_value_edit(entry)
+	_check(not value_edit.editable, "a locked row cannot be typed into")
+	(entry["lock"] as CheckBox).button_pressed = false
 
 	panel.queue_free()
 

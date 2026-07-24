@@ -53,6 +53,16 @@ file_mode = 0
 access = 2
 filters = PackedStringArray("*.mot, *.sto ; Motion Files")
 
+[node name="GrfFileDialog" type="FileDialog" parent="."]
+unique_name_in_owner = true
+title = "Open Ground Reaction Forces"
+initial_position = 2
+size = Vector2i(800, 600)
+ok_button_text = "Open"
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.xml, *.mot, *.sto ; GRF / ExternalLoads Files")
+
 [node name="MotionPlayer" type="Node" parent="."]
 unique_name_in_owner = true
 script = ExtResource("6_mp")
@@ -81,6 +91,23 @@ text = "Open Model..."
 unique_name_in_owner = true
 layout_mode = 2
 text = "Open Motion..."
+
+[node name="OpenGrfButton" type="Button" parent="Main/ActionBar"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Load measured ground reaction forces (.mot/.sto, or an ExternalLoads .xml). Opening a motion looks for one beside it automatically."
+text = "Open GRF..."
+
+[node name="RecentMenu" type="MenuButton" parent="Main/ActionBar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Recent"
+
+[node name="UnloadMenu" type="MenuButton" parent="Main/ActionBar"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Unload the current model, motion, or ground reactions."
+text = "Unload"
 
 [node name="ModelPathEdit" type="LineEdit" parent="Main/ActionBar"]
 unique_name_in_owner = true
@@ -117,20 +144,17 @@ layout_mode = 2
 tooltip_text = "Drag-to-pose: left-drag a body to articulate the model with IK. Right-click a coordinate row to pin it."
 text = "Pose"
 
+[node name="PinRootButton" type="CheckButton" parent="Main/ActionBar"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+tooltip_text = "Hold the floating base still during drag-to-pose, so dragging a limb articulates the skeleton instead of walking the whole model."
+text = "Pin Root"
+
 [node name="RegLabel" type="Label" parent="Main/ActionBar"]
 layout_mode = 2
 tooltip_text = "IK regularization: 0 = exact tracking, higher = smoother but less accurate"
 text = "IK reg"
-
-[node name="FollowLabel" type="Label" parent="Main/ActionBar"]
-layout_mode = 2
-tooltip_text = "Keep a body in frame during playback. Tracking is applied as an offset from where the body was when you switched it on, so engaging it never jumps the view."
-text = "Follow"
-
-[node name="FollowPicker" type="OptionButton" parent="Main/ActionBar"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(110, 0)
-layout_mode = 2
 
 [node name="RegWeightSlider" type="HSlider" parent="Main/ActionBar"]
 unique_name_in_owner = true
@@ -141,6 +165,19 @@ tooltip_text = "IK regularization: 0 = exact tracking, higher = smoother but les
 max_value = 0.1
 step = 0.005
 value = 0.01
+
+[node name="VSeparator3" type="VSeparator" parent="Main/ActionBar"]
+layout_mode = 2
+
+[node name="FollowLabel" type="Label" parent="Main/ActionBar"]
+layout_mode = 2
+tooltip_text = "Keep a body in frame during playback. Tracking is applied as an offset from where the body was when you switched it on, so engaging it never jumps the view."
+text = "Follow"
+
+[node name="FollowPicker" type="OptionButton" parent="Main/ActionBar"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(110, 0)
+layout_mode = 2
 
 [node name="DisplayBar" type="HBoxContainer" parent="Main"]
 layout_mode = 2
@@ -206,6 +243,20 @@ unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show forces as arrows at their application point (requires a Dynamics realize per frame -- costs performance)."
 text = "Forces"
+script = ExtResource("9_catmenu")
+
+[node name="ToggleMassCenters" type="MenuButton" parent="Main/DisplayBar"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Show each body's centre of mass as a small gold sphere."
+text = "Mass Ctrs"
+script = ExtResource("9_catmenu")
+
+[node name="ToggleGroundReactions" type="MenuButton" parent="Main/DisplayBar"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Show measured ground reaction forces from a loaded GRF file, as amber arrows at their centre of pressure. Load one with Open GRF."
+text = "Ground Rxn"
 script = ExtResource("9_catmenu")
 
 [node name="ToggleActivation" type="CheckButton" parent="Main/DisplayBar"]

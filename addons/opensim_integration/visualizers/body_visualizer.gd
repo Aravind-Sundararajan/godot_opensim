@@ -128,14 +128,24 @@ func _make_placeholder(instance_name: String) -> MeshInstance3D:
 	return instance
 
 
+## Try the model's own geometry folder first, then any user-added search paths
+## in order (ModelManager.get_geometry_search_paths), so a shared Geometry
+## library can stand in for meshes a model names but does not ship.
 func _resolve_mesh_path(mesh_file: String, geometry_path: String) -> String:
 	if FileAccess.file_exists(mesh_file):
 		return mesh_file
 
-	var candidates: Array[String] = []
+	var roots := PackedStringArray()
 	if not geometry_path.is_empty():
-		candidates.append(geometry_path.path_join(mesh_file))
-		candidates.append(geometry_path.path_join(mesh_file.get_file()))
+		roots.append(geometry_path)
+	for extra in ModelManager.get_geometry_search_paths():
+		if not extra in roots:
+			roots.append(extra)
+
+	var candidates: Array[String] = []
+	for root in roots:
+		candidates.append(root.path_join(mesh_file))
+		candidates.append(root.path_join(mesh_file.get_file()))
 	candidates.append(mesh_file.get_file())
 
 	for path in candidates:

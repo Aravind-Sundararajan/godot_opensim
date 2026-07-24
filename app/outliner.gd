@@ -65,6 +65,13 @@ func _on_item_selected() -> void:
 
 
 func _on_external_selection(kind: String, item_name: String) -> void:
+	# An empty selection is a deselect -- clear the tree's highlighted row.
+	if kind.is_empty():
+		if get_selected() != null:
+			_suppress_selection = true
+			deselect_all()
+			_suppress_selection = false
+		return
 	var item: TreeItem = _items.get(kind, {}).get(item_name)
 	if item == null or item == get_selected():
 		return
