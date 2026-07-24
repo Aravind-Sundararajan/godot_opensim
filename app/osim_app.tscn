@@ -169,6 +169,12 @@ value = 0.01
 [node name="VSeparator3" type="VSeparator" parent="Main/ActionBar"]
 layout_mode = 2
 
+[node name="FrameButton" type="Button" parent="Main/ActionBar"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Frame the model: recenter and fit the camera to it. Useful after loading a motion that moves the model far from the origin."
+text = "Frame"
+
 [node name="FollowLabel" type="Label" parent="Main/ActionBar"]
 layout_mode = 2
 tooltip_text = "Keep a body in frame during playback. Tracking is applied as an offset from where the body was when you switched it on, so engaging it never jumps the view."

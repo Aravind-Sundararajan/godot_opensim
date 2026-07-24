@@ -645,6 +645,15 @@ func _test_app_shell() -> void:
 	_check(not cam.target_rotation.is_equal_approx(left_rotation),
 		"left and right are opposite views")
 
+	# Frame button: recenter on the model wherever it is. A motion can walk a
+	# floating base off-screen, so shove the pivot far away and check Frame
+	# brings it back to the model's bounds centre.
+	var model_centre := app_scene.compute_bounds().get_center()
+	cam.camera_pivot = model_centre + Vector3(50.0, 50.0, 50.0)
+	app._on_frame_pressed()
+	_check(cam.camera_pivot.is_equal_approx(model_centre),
+		"Frame recenters the camera on the model bounds")
+
 	# The eased path must not snap: the readback rotation stays wherever the
 	# lerp had it this frame while the target moves. The default (immediate)
 	# path must keep snapping -- it is what this suite relies on everywhere.

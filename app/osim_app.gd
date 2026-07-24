@@ -111,6 +111,7 @@ const ICONS := {
 	"UnloadMenu": "eject",
 	"GeometryBrowseButton": "geometry",
 	"ViewMenu": "view",
+	"FrameButton": "frame",
 	"TogglePose": "pose",
 	"PinRootButton": "pin",
 	"PlayPauseButton": "play",
@@ -269,6 +270,7 @@ func _ready() -> void:
 	_coordinate_panel.pin_toggled.connect(_on_pin_toggled)
 	_pin_root_button.toggled.connect(func(_pressed: bool): _update_pinned_coordinates())
 	_follow_picker.item_selected.connect(_on_follow_selected)
+	(%FrameButton as Button).pressed.connect(_on_frame_pressed)
 	_rebuild_follow_picker()
 
 	# Orientation readout in the viewport corner, like osim_render's. Parented
@@ -589,6 +591,21 @@ func _frame_camera() -> void:
 		_presentation.set_content_bounds(bounds)
 
 
+## Recenter and fit the camera to the model where it is now. The manual escape
+## hatch for when a motion has walked the model off-screen -- frame_bounds reads
+## the current body positions, so it finds the model wherever the pose left it.
+func _on_frame_pressed() -> void:
+	if not _scene.is_built():
+		return
+	_frame_camera()
+	# If following, re-anchor so this framing sticks: frame_bounds moved the
+	# pivot, and the next follow update would otherwise overwrite it. Re-arming
+	# follow adopts the new pivot as its base.
+	if not _camera.follow_body.is_empty():
+		_camera.set_follow_body(_camera.follow_body, _body_position(_camera.follow_body))
+	_status_label.text = "Framed model"
+
+
 ## Load a .mot/.sto motion for the currently loaded model.
 func load_motion(path: String) -> void:
 	if not ModelManager.has_model():
@@ -722,6 +739,16 @@ func _on_motion_loaded(info: Dictionary) -> void:
 	_stop_button.disabled = false
 	_player.loop = _loop_checkbox.button_pressed
 	_player.playback_speed = _speed_spinbox.value
+	# A states file can put a floating-base model far from where it loaded, so
+	# the load-time framing leaves it off-screen. Reframe on the motion's first
+	# pose -- unless the camera is following a body, which already keeps it in
+	# view and which the user has deliberately engaged.
+	#
+	# Deferred, not immediate: set_motion emits motion_loaded BEFORE it applies
+	# the first frame, so framing now would frame the old pose. The deferred
+	# call runs after set_motion returns, once the model has moved.
+	if _camera.follow_body.is_empty():
+		_frame_camera.call_deferred()
 	_status_label.text = "Motion: %s -- %d frames, %.2f s" % [
 		String(info.get("path", "")).get_file(), info.get("frames", 0), info.get("duration", 0.0)]
 
