@@ -13,11 +13,18 @@ class_name OSimCoordinatePanel
 ## apart. The lock checkbox pins a coordinate so solvers and playback leave it
 ## alone.
 
-const LABEL_WIDTH := 150
+## Fits every coordinate name in the bundled models, pin marker included
+## ("* subtalar_angle_r" measures 114px); longer ones clip and keep the tooltip.
+const LABEL_WIDTH := 120
 const VALUE_WIDTH := 70
 ## Wide enough for a text-free checkbox (its style margins plus a 16px tick), so
 ## the boxes and their column headers line up exactly.
 const LOCK_WIDTH := 28
+## The slider is the column that absorbs the panel's spare width, so it is also
+## the one that gets squeezed first -- and a slider a few pixels wide is a
+## decoration, not a control. This floor is what stops that, and together with
+## the other column widths it is what the panel reports as its minimum.
+const SLIDER_MIN_WIDTH := 48
 const MOTION_TYPE_ROTATIONAL := 1
 
 ## A pin was toggled via the row context menu. Pinned coordinates are meant to
@@ -30,9 +37,13 @@ var _suppress_slider_signal: bool = false
 ## coordinate_name -> true for rows pinned via the context menu.
 var _pinned: Dictionary = {}
 
+var _root: VBoxContainer
 var _list: VBoxContainer
+var _scroll: ScrollContainer
 var _empty_label: Label
 var _column_header: HBoxContainer
+## Wraps the column header so it can be inset by the scrollbar's width.
+var _header_frame: MarginContainer
 var _pin_menu: PopupMenu
 var _pin_menu_coord: String = ""
 
@@ -49,12 +60,15 @@ func _ready() -> void:
 
 
 func _build_chrome() -> void:
-	var root := VBoxContainer.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(root)
+	_root = VBoxContainer.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# An anchored child does not push its minimum size back onto its parent, so
+	# without this nothing upstream ever hears how wide a row has to be.
+	_root.minimum_size_changed.connect(update_minimum_size)
+	add_child(_root)
 
 	var header := HBoxContainer.new()
-	root.add_child(header)
+	_root.add_child(header)
 
 	var title := Label.new()
 	title.text = "Coordinates"
@@ -67,20 +81,25 @@ func _build_chrome() -> void:
 	reset.pressed.connect(reset_all)
 	header.add_child(reset)
 
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+
 	# Sits outside the scroll area so the column names stay put while the list
 	# scrolls. It only shows once there are rows to label.
 	_column_header = _build_column_header()
-	_column_header.visible = false
-	root.add_child(_column_header)
+	_header_frame = MarginContainer.new()
+	_header_frame.visible = false
+	_header_frame.add_child(_column_header)
+	_root.add_child(_header_frame)
+	_root.add_child(_scroll)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	root.add_child(scroll)
+	_scroll.get_v_scroll_bar().visibility_changed.connect(_sync_header_inset)
+	_sync_header_inset()
 
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_list)
+	_scroll.add_child(_list)
 
 	_empty_label = Label.new()
 	_empty_label.text = "No model loaded."
@@ -92,6 +111,29 @@ func _build_chrome() -> void:
 	add_child(_pin_menu)
 
 
+## What the dock has to give this panel for a row to fit: the columns, their
+## separations and -- once the list is long enough to scroll -- the scrollbar.
+##
+## Without it the panel reported nothing, the right dock kept whatever width it
+## had been given, and every row overflowed past it: the Reset button rendered
+## as "Re" and the rightmost checkbox column fell off the window edge. A split
+## container will not shrink a child below its minimum, so reporting one is what
+## holds the dock open -- including for a returning visitor whose saved
+## `right_dock_split` is narrower than this build needs.
+func _get_minimum_size() -> Vector2:
+	return Vector2.ZERO if _root == null else _root.get_combined_minimum_size()
+
+
+## The scrollbar takes its width out of the rows inside the scroll area but not
+## out of the header above it. Inset the header by the same amount so L and C
+## stay over their checkboxes, and so the panel's minimum covers a full row plus
+## the bar rather than a row alone.
+func _sync_header_inset() -> void:
+	var bar := _scroll.get_v_scroll_bar()
+	_header_frame.add_theme_constant_override(
+		"margin_right", int(bar.get_combined_minimum_size().x) if bar.visible else 0)
+
+
 func _on_model_loaded(_info: Dictionary) -> void:
 	rebuild()
 
@@ -99,7 +141,7 @@ func _on_model_loaded(_info: Dictionary) -> void:
 func _on_model_unloaded() -> void:
 	_clear_rows()
 	_empty_label.visible = true
-	_column_header.visible = false
+	_header_frame.visible = false
 
 
 ## Rebuild one row per coordinate from the current model.
@@ -109,10 +151,10 @@ func rebuild() -> void:
 
 	if not ModelManager.has_model():
 		_empty_label.visible = true
-		_column_header.visible = false
+		_header_frame.visible = false
 		return
 	_empty_label.visible = false
-	_column_header.visible = true
+	_header_frame.visible = true
 
 	for coord_name in ModelManager.get_coordinate_names():
 		var info := ModelManager.get_coordinate_info(coord_name)
@@ -146,6 +188,7 @@ func _add_row(coord_name: String, info: Dictionary) -> Dictionary:
 
 	var slider := HSlider.new()
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.custom_minimum_size.x = SLIDER_MIN_WIDTH
 	slider.min_value = _to_display(info["min"], rotational)
 	slider.max_value = _to_display(info["max"], rotational)
 	# OpenSim ranges are continuous; 1000 steps is smooth without being jittery.
@@ -224,6 +267,7 @@ func _build_column_header() -> HBoxContainer:
 
 	var stretch := Control.new()
 	stretch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stretch.custom_minimum_size.x = SLIDER_MIN_WIDTH
 	header.add_child(stretch)
 
 	var value_spacer := Control.new()
