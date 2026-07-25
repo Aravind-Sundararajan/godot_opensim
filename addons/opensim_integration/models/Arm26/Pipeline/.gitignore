@@ -1,0 +1,7 @@
+# Produced by pipeline_test.tscn: IK writes the .mot and its marker-error file,
+# ID writes into results_directory. Only the inputs and the shipped reference
+# motion are tracked.
+FilteredResults/
+arm26_InverseKinematics.mot
+arm26_ik_marker_errors.sto
+opensim.log

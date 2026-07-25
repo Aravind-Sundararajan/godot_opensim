@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://bph4setpipeln"]
+
+[ext_resource type="Script" path="res://addons/opensim_integration/tests/pipeline_test.gd" id="1_pipeln"]
+
+[node name="PipelineTest" type="Node"]
+script = ExtResource("1_pipeln")
