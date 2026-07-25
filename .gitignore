@@ -15,3 +15,22 @@ addons/opensim_integration/bin/**/dependencies_copied
 # Built web side module (rebuilt locally) and runtime logs
 addons/opensim_integration/bin/**/*.wasm
 **/opensim.log
+
+# Analysis output written IN PLACE by the desktop test scenes. metabolics_demo
+# runs in the model directory on desktop (only the web path stages into user://),
+# so its results land in the source tree -- 22 MB of .sto that any re-run
+# regenerates.
+addons/opensim_integration/models/Metabolics/ResultsMetabolics/
+
+# Benchmark corpus and its native baselines: ~25 MB assembled from OpenSim's own
+# example models by scripts/stage_bench.py and scripts/stage_baseline.py. Not
+# tracked for two reasons -- it is fully regenerable from those scripts, and it
+# would mean redistributing third-party models (Rajagopal 2015, Gait2392, Leg39
+# and others) that carry their own citation and licence terms.
+addons/opensim_integration/models/Benchmark/
+
+# Same for the metabolics demo's inputs, staged by scripts/stage_metabolics.py.
+# The SETUP is ours and is tracked -- OpenSim ships the model and the states but
+# no Analyze setup that reads them together, which is the contribution here.
+addons/opensim_integration/models/Metabolics/*
+!addons/opensim_integration/models/Metabolics/metabolics_Setup_Analyze.xml
