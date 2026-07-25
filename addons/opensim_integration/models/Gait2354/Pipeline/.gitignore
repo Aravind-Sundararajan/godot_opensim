@@ -1,0 +1,10 @@
+# Produced by pipeline_test.tscn. Scale writes the subject models, IK the
+# motion, ID into its results_directory. Only the generic model, marker set,
+# trial data and setup files are tracked.
+ResultsInverseDynamics/
+subject01_simbody.osim
+subject01_scaledOnly.osim
+subject01_walk1_ik.mot
+*_ik_marker_errors.sto
+*_ik_model_marker_locations.sto
+opensim.log
