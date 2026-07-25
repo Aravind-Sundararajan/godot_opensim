@@ -62,6 +62,12 @@ func _ready() -> void:
 			d["rows"], d["columns"], d["max_abs_error"], d["max_rel_error"],
 			d["worst_column"], "" if str(d["error"]).is_empty() else "  error=" + str(d["error"]),
 		])
+		# RMS is the statistic to quote: max_abs_error above is one worst frame,
+		# which a single badly-conditioned instant in one weakly-observable DOF
+		# can set for the whole file.
+		print("  rms=%s  worst normalised column: %s at %s%% of its range" % [
+			d["rms_error"], d["worst_rms_column"], d["worst_rms_pct"],
+		])
 		print("  ", "MATCH" if ok else "MISMATCH")
 
 		pairs.append({
@@ -70,6 +76,10 @@ func _ready() -> void:
 			"max_abs_error": d["max_abs_error"],
 			"max_rel_error": d["max_rel_error"],
 			"worst_column": d["worst_column"],
+			"rms_error": d["rms_error"],
+			"worst_rms_column": d["worst_rms_column"],
+			"worst_rms_pct": d["worst_rms_pct"],
+			"columns_detail": d["columns_detail"],
 			"error": d["error"],
 		})
 
