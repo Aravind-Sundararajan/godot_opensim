@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://bph4setandrv"]
+
+[ext_resource type="Script" path="res://addons/opensim_integration/tests/analysis_driver_test.gd" id="1_andrv"]
+
+[node name="AnalysisDriverTest" type="Node"]
+script = ExtResource("1_andrv")
