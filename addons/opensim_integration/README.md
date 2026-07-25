@@ -1,69 +1,114 @@
 # OpenSim Integration for Godot
 
-This addon enables you to load, visualize, and simulate musculoskeletal models from OpenSim within the Godot game engine.
+A GDExtension that embeds [OpenSim](https://opensim.stanford.edu/) — the
+musculoskeletal modelling and simulation library — directly inside Godot, on the
+desktop **and in the browser via WebAssembly**.
 
-## Features
+OpenSim is statically linked into the extension. There is no external OpenSim
+install, no executable path to configure, and nothing is uploaded to a server:
+the solver itself runs in-process, including in a web export.
 
-- Load OpenSim musculoskeletal models (.osim files)
-- Visualize models in 3D with bones, joints, and muscles
-- Run simulations and visualize results
-- Export models to Godot-compatible format
-- Settings management for OpenSim executable path and models directory
+## What this actually is
 
-## Installation
+A binding layer, not a reimplementation. Every number produced here comes from
+OpenSim's own solver and tool code, which is what makes results comparable to a
+desktop OpenSim run — and, where checked against OpenSim 4.6's own command-line
+tools, identical to them.
 
-1. Copy the `opensim_integration` folder to your project's `addons` directory
-2. Enable the plugin in Godot: Project > Project Settings > Plugins > Enable "OpenSim Integration"
+41 OpenSim types are exposed to GDScript (`GodotOpenSimModel`,
+`GodotOpenSimCoordinate`, `GodotOpenSimInverseKinematicsSolver`,
+`GodotOpenSimProbe`, …), plus hand-written glue:
+
+| class | purpose |
+|---|---|
+| `GodotOpenSimTools` | run OpenSim's analysis tools from a setup XML; diff results |
+| `GodotOpenSimRenderData` | extract meshes/transforms for rendering |
+| `GodotOpenSimPoseSolver` | pose a model from coordinate values |
+| `GodotOpenSimOptimizerProbe` | build identity + numerical diagnostics |
 
 ## Requirements
 
-- Godot 4.x
-- OpenSim installed on your system (for simulation features)
+- Godot 4.5 or newer (`compatibility_minimum = 4.5`)
+- A prebuilt extension binary in `bin/` for your platform
 
-## Setup
+Web exports additionally need Godot's **dlink, no-threads** web template and the
+**standard** Godot editor — the Mono build ships no dlink templates.
 
-1. After enabling the plugin, you'll see an "OpenSim Integration" dock in the editor's right panel
-2. Click the "Settings" button and set the path to your OpenSim executable
-3. Optionally, set a default directory for OpenSim models
+## Running OpenSim's tools
 
-## Usage
+`GodotOpenSimTools.run_tool()` drives ScaleTool, InverseKinematicsTool,
+InverseDynamicsTool, AnalyzeTool (which is what runs StaticOptimization,
+JointReaction, MuscleAnalysis and the metabolics probes), ForwardTool, RRATool,
+CMCTool, and the OpenSense IMU tools — from their unmodified setup XML.
 
-### Loading Models
+```gdscript
+# work_dir is chdir'd into first: every OpenSim tool resolves the paths inside
+# its setup XML relative to the process cwd.
+var result := GodotOpenSimTools.run_tool(work_dir, "subject01_Setup_IK.xml")
+print(result["ran"], " in ", result["elapsed_ms"], " ms")
 
-1. Browse to select an OpenSim model file (.osim)
-2. Click "Load Model" to parse and load the model
-3. The model will appear in the recent models list
+# Numeric diff, column by column -- how "it ran" becomes "it computed the same
+# answer as the reference".
+var diff := GodotOpenSimTools.compare_storage(produced_path, baseline_path)
+print(diff["max_abs_error"], " worst: ", diff["worst_column"])
+```
 
-### Running Simulations
+On web, inputs must be copied out of the `res://` pack into `user://` first.
+OpenSim opens files through the Emscripten filesystem and cannot see pack
+contents at all.
 
-1. Load a model
-2. Click "Run Simulation" to run a forward dynamics simulation
-3. The results will be displayed in the viewport
+### One caveat that matters
 
-### Exporting Models
+`run_tool()` **blocks**. On web that means it blocks the single browser thread
+for the duration of the solve — measured at ~36 s for Arm26 CMC — during which
+the page is unresponsive. It is appropriate for batch and benchmark use. For
+interactive use, drive `GodotOpenSimAnalysis` (`begin`/`step`/`end`) or the
+`InverseKinematicsSolver`/`InverseDynamicsSolver` bindings a frame at a time
+instead.
 
-1. Load a model
-2. Click "Export to Godot" to export the model as a Godot-compatible resource
-3. Choose a location to save the exported file
+## Tests
 
-## Integration with Godot
+Headless scenes under `tests/`, each runnable directly:
 
-You can use the exported models in your Godot projects for:
+```bash
+godot --headless --path godot_opensim res://addons/opensim_integration/tests/so_validation.tscn
+```
 
-- Character animation
-- Biomechanical simulation
-- Educational applications
-- Research visualization
+| scene | what it checks |
+|---|---|
+| `benchmark_sweep` | every runnable setup in the OpenSim 4.6 example corpus, timed |
+| `so_validation` | StaticOptimization against a native baseline |
+| `metabolics_demo` | metabolic cost, joint reactions and muscle forces |
+| `storage_diff` | ad-hoc numeric diff of two `.sto`/`.mot` files |
+| `pipeline_test` | chained Scale → IK → ID |
+| `muscle_probe`, `optimizer_probe` | numerical diagnostics |
 
-## License
+Release web builds swallow stdout, so these scenes also publish their results to
+`window.__osim_*` via `JavaScriptBridge` for reading with a JS eval.
 
-This addon is provided under the MIT License.
+### Getting the model data
 
-## Credits
+`models/Benchmark/` and the metabolics inputs are **not** tracked: they are ~27 MB
+assembled from OpenSim's own example models, fully regenerable, and tracking them
+would mean redistributing third-party models that carry their own citation and
+licence terms. The one authored file, `models/Metabolics/metabolics_Setup_Analyze.xml`,
+IS tracked.
 
-This addon was created to integrate OpenSim with Godot. 
-OpenSim is developed by the OpenSim Initiative (https://opensim.stanford.edu/).
+From the repository root, with OpenSim 4.6's example models installed:
 
-## Support
+```bash
+python scripts/stage_bench.py
+python scripts/stage_metabolics.py
+```
 
-For issues, feature requests, or contributions, please visit the GitHub repository. 
+Set `OPENSIM_MODELS` if they are not at `~/Documents/OpenSim/4.6/Models`. Then run
+the sweep natively once and stage its outputs as the comparison baselines:
+
+```bash
+python scripts/stage_baseline.py
+```
+
+## Credits and licence
+
+This addon is MIT licensed. OpenSim is developed by the OpenSim Initiative at
+Stanford University and is separately licensed under Apache 2.0.
