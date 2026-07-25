@@ -143,6 +143,16 @@ const WebFileScript := preload(
 ## Browser upload helper, instantiated only on web (see _ready).
 var _web_file: Node
 
+const TraceExport := preload(
+	"res://addons/opensim_integration/core/trace_export.gd")
+## Frames to let pass before an automated screenshot. The sample model is
+## staged and loaded during _ready, and the geometry it pulls in appears over
+## the following frames -- capturing immediately gets the empty viewport that
+## was on screen before any of it arrived.
+const SHOT_DELAY_FRAMES := 240
+## Frames to let the camera move settle after framing the model.
+const SHOT_SETTLE_FRAMES := 120
+
 @onready var _view_menu: MenuButton = %ViewMenu
 @onready var _follow_picker: OptionButton = %FollowPicker
 @onready var _recent_menu: MenuButton = %RecentMenu
@@ -369,6 +379,38 @@ func _ready() -> void:
 			_stage_and_load_sample_web()
 		else:
 			load_model(restored)
+		_maybe_capture_for_figure()
+
+
+## Screenshot-on-load, for the paper's figure, and ONLY when the page was opened
+## with `?shot=1`. Behind a flag rather than a build variant so the image is of
+## the shipped app and not of something assembled to be photographed: a visitor
+## without the parameter gets exactly the app they would have got anyway.
+##
+## The app captures itself instead of a tool capturing the browser window. The
+## result is the canvas at its real pixel size, with no desktop around it, and
+## it regenerates by re-running the export.
+func _maybe_capture_for_figure() -> void:
+	var search := ""
+	var loc: JavaScriptObject = JavaScriptBridge.get_interface("location")
+	if loc != null:
+		search = str(loc.search)
+	if not search.contains("shot"):
+		return
+
+	for _i in SHOT_DELAY_FRAMES:
+		await get_tree().process_frame
+	# Fit the model in frame first: the camera starts wherever the restored
+	# session left it, and a figure of an off-screen model proves nothing.
+	# The camera eases toward its target rather than snapping, so the capture
+	# has to wait for the move to settle -- framing and shooting in the same
+	# frame photographs the start of the move, not the end of it.
+	_frame_camera()
+	for _i in SHOT_SETTLE_FRAMES:
+		await get_tree().process_frame
+
+	if TraceExport.capture_viewport("fig2_screenshot.png", get_viewport()):
+		JavaScriptBridge.eval("document.title = 'shot: captured';", true)
 
 
 ## Copy the bundled sample .osim out of the export pack into a loose user://
