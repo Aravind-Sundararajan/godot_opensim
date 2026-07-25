@@ -61,7 +61,9 @@ func _ready() -> void:
 	var lines: Array[String] = []
 
 	var versions: Dictionary = GodotOpenSimOptimizerProbe.get_version_info()
-	lines.append("opensim=%s simbody=%s" % [versions["opensim"], versions["simbody"]])
+	lines.append("opensim=%s simbody=%s cpp=%s" % [
+		versions["opensim"], versions["simbody"],
+		versions.get("cpp_standard", "?")])
 
 	# Layer 1: scalar libm. Thelen's curves are exp()/pow(), so a divergence
 	# here would explain everything above it.
