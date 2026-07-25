@@ -64,6 +64,7 @@ func _ready() -> void:
 	lines.append("opensim=%s simbody=%s cpp=%s" % [
 		versions["opensim"], versions["simbody"],
 		versions.get("cpp_standard", "?")])
+	# NOTE: no SIMD in this build. See the SConstruct web branch for why.
 
 	# Layer 1: scalar libm. Thelen's curves are exp()/pow(), so a divergence
 	# here would explain everything above it.
