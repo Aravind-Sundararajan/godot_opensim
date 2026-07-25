@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://bph4setoptprobe"]
+
+[ext_resource type="Script" path="res://addons/opensim_integration/tests/optimizer_probe.gd" id="1_probe"]
+
+[node name="OptimizerProbe" type="Node"]
+script = ExtResource("1_probe")
