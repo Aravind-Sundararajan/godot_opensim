@@ -9,12 +9,18 @@ extends Node
 ## Web:     point run/main_scene here, export, read window.__osim_so.
 ##
 ## NOTE ON THE BASELINE. The Arm26 OutputReference/ .sto files ship with a
-## Version="20302" (OpenSim 3.x-era) setup and do NOT reproduce under OpenSim
-## 4.5 -- desktop 4.5 disagrees with them by ~0.06 activation. They are
-## therefore not a valid ground truth for this stack. The baseline used here is
-## the .sto that THIS OpenSim produced natively, which is what makes the
-## desktop-vs-web comparison a test of the WebAssembly port rather than a test
-## of OpenSim version drift.
+## Version="20302" (OpenSim 3.x-era) setup and do NOT reproduce under 4.6 --
+## even the copies installed BY 4.6 disagree with what 4.6 itself computes, by
+## 0.0600698 activation (row 49, BIClong). They are therefore not valid ground
+## truth. The baseline used here is the .sto that THIS OpenSim produced
+## natively, which is what makes the desktop-vs-web comparison a test of the
+## WebAssembly port rather than a test of OpenSim version drift.
+##
+## NOTE ON THE MUSCLE MODEL. Arm26 is Thelen2003Muscle, whose fibre-length
+## equilibrium solve is singular at short fibre lengths and is what NaNs in the
+## browser. Converting to Millard2012EquilibriumMuscle or DeGrooteFregly2016
+## (see the millard/degroote arms below) runs the stock setup unmodified on
+## both targets, with identical results.
 
 const MODEL_DIR := "res://addons/opensim_integration/models/Arm26/SOValidation"
 const SETUP := "arm26_Setup_StaticOptimization.xml"
