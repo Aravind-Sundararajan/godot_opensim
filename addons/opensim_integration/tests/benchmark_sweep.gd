@@ -23,7 +23,12 @@ const MANIFEST := ROOT + "/manifest.json"
 
 ## Result files worth diffing. Everything else a tool drops (logs, .xml control
 ## dumps) is noise for a numerical comparison.
-const DATA_SUFFIXES: Array[String] = [".sto", ".mot"]
+##
+## .osim counts because some stages produce a MODEL rather than a trajectory --
+## ScaleTool writes the scaled subject model, and IMUPlacer writes the
+## calibrated one. Judging those by .sto output alone reports a successful run
+## as a failure.
+const DATA_SUFFIXES: Array[String] = [".sto", ".mot", ".osim"]
 
 
 func _ready() -> void:
@@ -59,7 +64,10 @@ func _ready() -> void:
 		var work_dir := work_root.path_join(entry["work_dir"])
 		var before := _list_files(work_dir)
 
-		var result: Dictionary = GodotOpenSimTools.run_tool(work_dir, entry["setup"])
+		# model_file is empty for almost everything -- only the OpenSense tools
+		# need it, since their setups omit the model by design.
+		var result: Dictionary = GodotOpenSimTools.run_tool(
+			work_dir, entry["setup"], entry.get("model_file", ""))
 		var produced := _new_or_changed(work_dir, before)
 
 		var ok: bool = bool(result["ok"]) and not produced.is_empty()
