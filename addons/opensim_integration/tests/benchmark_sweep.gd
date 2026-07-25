@@ -18,6 +18,8 @@ extends Node
 ## Web: point run/main_scene here, export with the WebBench preset, read
 ##   window.__osim_sweep.
 
+const TraceExport := preload("res://addons/opensim_integration/core/trace_export.gd")
+
 const ROOT := "res://addons/opensim_integration/models/Benchmark"
 const MANIFEST := ROOT + "/manifest.json"
 
@@ -48,6 +50,23 @@ const BASELINE_DIR := "Baseline"
 
 ## Agreement to the precision OpenSim's .sto files actually carry (8 decimals).
 const TOLERANCE := 1e-6
+
+## Traces to ship off the target as FILES, on top of the scalar diff.
+##
+## Keyed "<work_dir>/<produced path>" -> flat output name. The diff columns
+## answer "do the two targets agree"; a figure has to SHOW it, which needs the
+## columns themselves from both sides. Only the handful that get plotted are
+## listed: every entry here is base64 through JavaScriptBridge on web, and the
+## full produced set is tens of megabytes of files nobody draws.
+##
+## Both a joint ANGLE (IK) and a joint MOMENT (ID) are here on purpose. They
+## fail differently -- IK is a per-frame assembly solve, ID a direct evaluation
+## on a fixed grid -- so agreeing on one is not evidence about the other.
+const TRACE_EXPORTS := {
+	"Gait2354_Simbody/subject01_walk1_ik.mot": "gait2354_ik.mot",
+	"Gait2354_Simbody/ResultsInverseDynamics/inverse_dynamics.sto": "gait2354_id.sto",
+	"Arm26/OutputReference/ForwardDynamics/NonphysiologicalResults/arm26_states.sto": "arm26_forward_states.sto",
+}
 
 ## Timing repeats. 5 is enough for a stable median without turning the sweep into
 ## an overnight job; set to 1 to restore single-shot behaviour.
@@ -160,6 +179,10 @@ func _ready() -> void:
 		# one that does not involve shipping megabytes back out through JS.
 		var diffs := _diff_against_baseline(work_root, entry["work_dir"], produced)
 
+		# After the diff and after every timed run, so nothing here can land in
+		# a published number.
+		var traced := _export_traces(work_root, entry["work_dir"], produced)
+
 		var row := {
 			"model": entry["model"],
 			"tool": entry["tool"],
@@ -176,6 +199,9 @@ func _ready() -> void:
 			"error": str(result["error"]).split("\n")[0],
 			"produced": produced,
 			"diffs": diffs,
+			# Names, not contents: the report stays small and readable, and the
+			# figure script joins on these to find the pair of files to overlay.
+			"traces": traced,
 		}
 		runs.append(row)
 
@@ -287,6 +313,83 @@ func _prepare_corpus(_manifest: Array) -> String:
 	return ProjectSettings.globalize_path(staged)
 
 
+## Text data files whose line endings are normalised on the way in. Binary
+## geometry (.vtp, .stl) is copied byte for byte.
+const TEXT_SUFFIXES: Array[String] = [".sto", ".mot", ".trc", ".xml", ".osim"]
+
+
+## CRLF -> LF for text inputs.
+##
+## Not cosmetic. OpenSim reads an .sto's `DataType=` header TWICE with two
+## different parsers, and only one of them trims:
+##
+##   createSTOFileAdapterForReading()  compares `value == "Quaternion"` raw
+##   DelimFileAdapter::extendRead()    calls IO::TrimWhitespace() first
+##
+## Given a CRLF file, std::getline leaves a trailing \r, so the first parser
+## fails to match, falls back to the `double` adapter, and the second parser --
+## which does trim -- then throws
+## `DataTypeMismatch: expected = double received = Quaternion`.
+##
+## It never shows up on desktop Windows because ifstream opens in TEXT mode
+## there and translates CRLF to LF before getline ever sees it. Emscripten uses
+## POSIX semantics and does not, so the \r survives and OpenSense dies on files
+## that work natively. A Linux or macOS user reading the same CRLF file would
+## hit it too; this is an upstream portability bug, not a wasm one.
+##
+## Normalising here rather than patching OpenSim is deliberate: the whole claim
+## of this project is that the solver is OpenSim's own unmodified code, and a
+## local fork of it -- however small -- would have to be disclosed everywhere
+## that claim is made. Line endings are not data; every value in the file is
+## unchanged.
+## A SECOND normalisation of the same family applies to the XML setups:
+## Windows path separators. OpenSim's own shipped example data contains
+##
+##     <datafile> ..\leg69_stance_grf.mot </datafile>
+##
+## and on POSIX a backslash is not a separator -- it is an ordinary character in
+## the filename -- so the file is simply not found. Measured: Leg6Dof9Musc RRA
+## and CMC died with `failed to open ..\leg69_stance_grf.mot`. Forward slashes
+## work on both platforms, so rewriting them is safe in the direction we need.
+## Backslash has no other meaning in XML (it is not an escape character there),
+## and no OpenSim property uses one for anything but a path.
+##
+## Like the CRLF case, this would break a Linux or macOS user identically. It is
+## OpenSim's data that is non-portable, not WebAssembly.
+const PATH_SUFFIXES: Array[String] = [".xml", ".osim"]
+
+
+func _normalise_text_input(name: String, bytes: PackedByteArray) -> PackedByteArray:
+	var lower := name.to_lower()
+	var is_text := false
+	for suffix: String in TEXT_SUFFIXES:
+		if lower.ends_with(suffix):
+			is_text = true
+	if not is_text:
+		return bytes
+
+	var wants_paths := false
+	for suffix: String in PATH_SUFFIXES:
+		if lower.ends_with(suffix):
+			wants_paths = true
+
+	var out := PackedByteArray()
+	out.resize(bytes.size())
+	var n := 0
+	for i in bytes.size():
+		var b := bytes[i]
+		# Drop \r only where it precedes \n, so a lone \r inside a value -- if
+		# one ever appears -- is left alone rather than silently deleted.
+		if b == 13 and i + 1 < bytes.size() and bytes[i + 1] == 10:
+			continue
+		if wants_paths and b == 92:              # 92 == '\'
+			b = 47                               # 47 == '/'
+		out[n] = b
+		n += 1
+	out.resize(n)
+	return out
+
+
 ## Recursive res:// -> user:// copy. Returns files written, or -1 on failure.
 ## Reads through FileAccess rather than DirAccess.copy() because on web the
 ## source lives inside the .pck, which OpenSim cannot see at all -- the bytes
@@ -305,6 +408,7 @@ func _copy_tree(src: String, dst: String) -> int:
 		var bytes := FileAccess.get_file_as_bytes(src.path_join(clean))
 		if bytes.is_empty():
 			continue
+		bytes = _normalise_text_input(clean, bytes)
 		var f := FileAccess.open(dst.path_join(clean), FileAccess.WRITE)
 		if f == null:
 			push_error("could not write %s" % dst.path_join(clean))
@@ -380,6 +484,26 @@ func _diff_against_baseline(work_root: String, work_dir: String,
 			"positional_abs_error": positional["max_abs_error"],
 			"positional_rows": positional["rows"],
 		})
+	return out
+
+
+## Ships the traces this run produced that TRACE_EXPORTS names, and returns the
+## flat names that made it out.
+##
+## Silence for a run that produced nothing on the list is the normal case -- the
+## list is three entries against a 47-entry sweep -- so a miss is not reported.
+## A named trace that FAILS to transfer is reported by OsimTraceExport itself,
+## because that one is a real loss.
+func _export_traces(work_root: String, work_dir: String, produced: Array) -> Array:
+	var out: Array = []
+	for item: Dictionary in produced:
+		var key: String = work_dir + "/" + str(item["path"])
+		if not TRACE_EXPORTS.has(key):
+			continue
+		var label: String = TRACE_EXPORTS[key]
+		var src := work_root.path_join(work_dir).path_join(str(item["path"]))
+		if TraceExport.publish(label, src):
+			out.append(label)
 	return out
 
 
@@ -477,6 +601,13 @@ func _write_partial(runs: Array, work_root: String) -> void:
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.__osim_sweep = %s;" % JSON.stringify(
 			JSON.stringify(snapshot)), true)
+		# Also out to disk through the trace sink. window.__osim_sweep alone
+		# requires a human with devtools on a tab that stayed in the foreground
+		# for the whole sweep -- a hidden tab freezes Godot's main loop. The
+		# POSTed copy is what makes the run drivable headlessly, and rewriting
+		# it after every entry makes it the progress signal too.
+		TraceExport.publish_text("benchmark_web.partial.json",
+			JSON.stringify(snapshot, " "))
 		return
 
 	var f := FileAccess.open("user://benchmark_native.json", FileAccess.WRITE)
@@ -499,6 +630,7 @@ func _finish(report: Dictionary) -> void:
 				int(report.get("runs", []).size()) - int(report.get("skipped", 0)),
 				int(report.get("failures", 0))]),
 		], true)
+		TraceExport.publish_text("benchmark_web.json", json)
 		return
 
 	var out_path := "user://benchmark_native.json"

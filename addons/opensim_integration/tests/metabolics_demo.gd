@@ -19,6 +19,8 @@ extends Node
 ## this model is not exposed to it. The setup also turns equilibrium solving off
 ## outright, because the states file already carries activation and fiber_length.
 
+const TraceExport := preload("res://addons/opensim_integration/core/trace_export.gd")
+
 const MODEL_DIR := "res://addons/opensim_integration/models/Metabolics"
 const SETUP := "metabolics_Setup_Analyze.xml"
 const RESULTS := "ResultsMetabolics"
@@ -84,6 +86,15 @@ func _ready() -> void:
 			metabolics["rows"], metabolics["min"], metabolics["mean"], metabolics["max"]])
 	else:
 		print("  unreadable: ", metabolics["error"])
+
+	# Ship the probe trace itself, not only its min/mean/max. The scalars are
+	# what the text quotes; the figure has to overlay the two targets' curves,
+	# and on web this file is inside IDBFS with no path reachable from outside.
+	# After the report is assembled, so a transfer failure cannot cost the run.
+	report["traces"] = []
+	if report["probes"] and TraceExport.publish(
+			"metabolics_probes.sto", work_dir.path_join(EXPECT_PROBES)):
+		report["traces"] = ["metabolics_probes.sto"]
 
 	var ok: bool = bool(result["ran"]) and report["probes"] and report["reactions"] \
 		and report["fiber_lengths"] and bool(metabolics["ok"]) \
@@ -181,6 +192,9 @@ func _finish(report: Dictionary) -> void:
 			JSON.stringify(JSON.stringify(report)),
 			JSON.stringify("metabolics: " + ("OK" if report.get("ok", false) else "FAILED")),
 		], true)
+		# See the note in trace_export.gd: the window global needs a foreground
+		# tab and a human; this copy lands on disk and can be read by a script.
+		TraceExport.publish_text("metabolics_web.json", JSON.stringify(report, " "))
 		return
 
 	var f := FileAccess.open("user://metabolics_demo.json", FileAccess.WRITE)

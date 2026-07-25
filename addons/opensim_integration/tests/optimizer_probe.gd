@@ -11,8 +11,22 @@ extends Node
 ## The verdict that matters is InteriorPoint's -- see the header comment on
 ## src/glue/godot_opensim_optimizer_probe.h for why.
 
+const TraceExport := preload("res://addons/opensim_integration/core/trace_export.gd")
+
+
 func _ready() -> void:
 	var report: Dictionary = GodotOpenSimOptimizerProbe.run_diagnostics()
+
+	# Build identity, recorded on whichever target this is running on. The
+	# entire native-vs-browser comparison rests on the claim that the two
+	# targets are the SAME OpenSim, so that claim needs evidence sitting beside
+	# the numbers rather than a sentence asserting it.
+	var version: Dictionary = GodotOpenSimOptimizerProbe.get_version_info()
+	version["target"] = "web" if OS.has_feature("web") else "native"
+	print("build: OpenSim %s / Simbody %s / %s / C++ %s" % [
+		version.get("opensim", "?"), version.get("simbody", "?"),
+		version.get("compiler", "?"), version.get("cpp_standard", "?")])
+	_publish_version(version)
 
 	print("")
 	print("verdict: ", report["summary"])
@@ -36,6 +50,21 @@ func _ready() -> void:
 		return
 
 	get_tree().quit(0 if viable else 1)
+
+
+## Out through the trace sink on web and to user:// on native, so the same
+## filename means the same thing on both and the supplement's build table can be
+## generated rather than transcribed.
+func _publish_version(version: Dictionary) -> void:
+	var name := "version_%s.json" % version["target"]
+	var json := JSON.stringify(version, " ")
+	if OS.has_feature("web"):
+		TraceExport.publish_text(name, json)
+		return
+	var f := FileAccess.open("user://" + name, FileAccess.WRITE)
+	if f != null:
+		f.store_string(json)
+		f.close()
 
 
 ## Release web templates swallow stdout, so hand the verdict to the page where

@@ -31,6 +31,8 @@ extends Node
 ##      baseline the web run compares against (stage them with stage_baseline.py).
 ## Web: point run/main_scene here, export, read window.__osim_fixed_step.
 
+const TraceExport := preload("res://addons/opensim_integration/core/trace_export.gd")
+
 const ROOT := "res://addons/opensim_integration/models/Benchmark"
 const BASELINE_DIR := "Baseline_fixed"
 
@@ -122,6 +124,12 @@ func _ready() -> void:
 
 		rows.append({
 			"model": entry["model"], "tool": entry["tool"],
+			# Recorded so the baseline for this run can be staged by script.
+			# `produced` paths are relative to the work dir, and without it the
+			# staging step cannot tell where to put them -- which is how
+			# Baseline_fixed came to be a hand-made directory that vanished the
+			# first time the corpus was restaged.
+			"work_dir": entry["work_dir"],
 			"elapsed_ms": r["elapsed_ms"], "ran": r["ran"],
 			"step_pinned": r["step_pinned"],
 			"error": str(r["error"]).split("\n")[0],
@@ -233,6 +241,12 @@ func _finish(report: Dictionary) -> void:
 			JSON.stringify("fixed step: %s/%s" % [
 				report.get("agreed", 0), report.get("compared", 0)]),
 		], true)
+		# On disk as well, via the trace sink. The bit-exact ForwardTool row is
+		# the anchor of the whole "the arithmetic is exact" claim, and a claim
+		# whose evidence only ever existed in a devtools console is one nobody
+		# can regenerate. See trace_export.gd for why the window global is not
+		# enough on its own.
+		TraceExport.publish_text("fixed_step_web.json", JSON.stringify(report, " "))
 		return
 	var f := FileAccess.open("user://fixed_step_native.json", FileAccess.WRITE)
 	if f != null:
