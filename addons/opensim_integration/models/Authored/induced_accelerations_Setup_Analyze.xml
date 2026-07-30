@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  AUTHORED BY THIS PROJECT, not shipped by OpenSim.
+
+  InducedAccelerations appears in no setup OpenSim ships. It is also the one
+  analysis in the family that cannot be run on an arbitrary model: it decomposes
+  each coordinate's acceleration into per-force contributions by replacing the
+  model's CONTACT forces with constraints, so a model without contact gives it
+  nothing to work with. Attempted on subject01_metabolics -- which reaches the
+  ground through an ExternalForce and has an empty ContactGeometrySet -- it
+  fails on the released desktop command-line tool with
+  "ArrayPtrs.get: Array index out of bounds".
+
+  BouncingBlock is used instead because it has real contact: a HuntCrossleyForce
+  between a ContactSphere on the block and a ContactHalfSpace platform. It is
+  also the smallest model in the corpus that does, which keeps this analysis --
+  the most expensive in the family, since it re-solves the dynamics once per
+  force per frame -- affordable to run on both targets.
+
+  The states come from the corpus's own BouncingBlock forward run rather than
+  from a file shipped beside this one, so the input is produced by the pipeline
+  rather than pre-baked. AnalyzeTool sits last in the staging order, after
+  ForwardTool, which is what makes that path resolve.
+
+  Expect "AssemblySolver::track() attempt Failed" in the log. That is OpenSim
+  falling back from track() to assemble(), by design, and is the same recovery
+  path that the dependency exception-flag mismatch used to break.
+-->
+<OpenSimDocument Version="40600">
+	<AnalyzeTool name="bouncing_block_induced">
+		<model_file>../../BouncingBlock/bouncing_block.osim</model_file>
+		<replace_force_set>false</replace_force_set>
+		<force_set_files />
+		<results_directory>ResultsInduced</results_directory>
+		<output_precision>8</output_precision>
+		<!--Clipped well inside the forward run's own extent; the analysis is
+		    expensive and a third of a second spans several contact events.-->
+		<initial_time>0.1</initial_time>
+		<final_time>0.4</final_time>
+		<solve_for_equilibrium_for_auxiliary_states>false</solve_for_equilibrium_for_auxiliary_states>
+		<AnalysisSet name="Analyses">
+			<objects>
+				<InducedAccelerations name="InducedAccelerations">
+					<on>true</on>
+					<start_time>-Inf</start_time>
+					<end_time>Inf</end_time>
+					<step_interval>5</step_interval>
+					<in_degrees>true</in_degrees>
+					<coordinate_names> all</coordinate_names>
+					<compute_potentials_only>false</compute_potentials_only>
+					<!--Newtons below which a contact force is treated as absent, so
+					    the constraint that replaces it is not applied during
+					    flight.-->
+					<force_threshold>6.0</force_threshold>
+					<report_constraint_reactions>false</report_constraint_reactions>
+				</InducedAccelerations>
+			</objects>
+			<groups />
+		</AnalysisSet>
+		<states_file>../../BouncingBlock/forward/toy_leg_sim_states.sto</states_file>
+		<lowpass_cutoff_frequency_for_coordinates>-1</lowpass_cutoff_frequency_for_coordinates>
+	</AnalyzeTool>
+</OpenSimDocument>

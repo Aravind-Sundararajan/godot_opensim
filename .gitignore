@@ -34,3 +34,8 @@ addons/opensim_integration/models/Benchmark/
 # no Analyze setup that reads them together, which is the contribution here.
 addons/opensim_integration/models/Metabolics/*
 !addons/opensim_integration/models/Metabolics/metabolics_Setup_Analyze.xml
+# Same again: the second authored setup, covering the analysis families OpenSim
+# ships no setup for at all (body kinematics, point kinematics, joint reaction,
+# force reporter). The paper counts both, so leaving this ignored would make the
+# corpus unreproducible from a clean clone.
+!addons/opensim_integration/models/Metabolics/analysis_family_Setup_Analyze.xml

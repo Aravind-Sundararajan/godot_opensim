@@ -114,6 +114,10 @@ func _ready() -> void:
 			print("%-18s %-22s  SKIP  %s" % [entry["model"], entry["tool"], skip])
 			runs.append({
 				"model": entry["model"], "tool": entry["tool"],
+				# Carried through so downstream reporting can separate the setups
+				# OpenSim ships from the ones we wrote, without inferring it from
+				# the model name.
+				"authored": bool(entry.get("authored", false)),
 				"setup": entry["setup"], "skipped": skip,
 			})
 			continue
@@ -134,6 +138,10 @@ func _ready() -> void:
 			print("%-18s %-22s  SKIP  %s" % [entry["model"], entry["tool"], why])
 			runs.append({
 				"model": entry["model"], "tool": entry["tool"],
+				# Carried through so downstream reporting can separate the setups
+				# OpenSim ships from the ones we wrote, without inferring it from
+				# the model name.
+				"authored": bool(entry.get("authored", false)),
 				"setup": entry["setup"], "skipped": why,
 			})
 			_write_partial(runs, work_root)
@@ -476,6 +484,16 @@ func _diff_against_baseline(work_root: String, work_dir: String,
 			"max_abs_error": d["max_abs_error"],
 			"max_rel_error": d["max_rel_error"],
 			"worst_column": d["worst_column"],
+			# RMS and its normalisation by the reference column's own range.
+			# compare_storage_aligned has always computed these; the report just
+			# never carried them, which left max_abs as the only statistic
+			# available downstream. On an acceleration column that is close to
+			# useless on its own -- a small phase shift produces an enormous
+			# absolute difference -- so a normalised figure is what makes those
+			# rows interpretable rather than merely alarming.
+			"rms_error": d["rms_error"],
+			"worst_rms_pct": d["worst_rms_pct"],
+			"worst_rms_column": d["worst_rms_column"],
 			"t_start": d["t_start"],
 			"t_end": d["t_end"],
 			"skipped_columns": d["skipped_columns"],
