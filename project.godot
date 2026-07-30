@@ -16,7 +16,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 config/name="godot_osim"
 run/main_scene="res://app/osim_app.tscn"
-config/features=PackedStringArray("4.6", "Forward Plus")
+config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 
 [autoload]
@@ -26,6 +26,8 @@ ModelManager="*res://addons/opensim_integration/core/model_manager.gd"
 
 [display]
 
+window/stretch/mode="disabled"
+window/stretch/aspect="keep"
 window/size/viewport_width=1920
 window/size/viewport_height=1080
 
