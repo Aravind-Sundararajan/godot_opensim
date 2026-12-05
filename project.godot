@@ -26,8 +26,6 @@ ModelManager="*res://addons/opensim_integration/core/model_manager.gd"
 
 [display]
 
-window/stretch/mode="disabled"
-window/stretch/aspect="keep"
 window/size/viewport_width=1920
 window/size/viewport_height=1080
 
@@ -47,5 +45,5 @@ theme/custom="res://app/theme/osim_theme.tres"
 
 settings/executable_path=""
 settings/models_path=""
-settings/geometry_path="F:/dev/Godot/godot_opensim/addons/opensim_integration/models/Arm26/Geometry"
-settings/recent_models=["F:/dev/Godot/osim_ext/godot_opensim/addons/opensim_integration/models/Arm26/arm26.osim"]
+settings/geometry_path="res://addons/opensim_integration/models/Arm26/Geometry"
+settings/recent_models=["/home/aspectw/godot/gd-osim/godot_opensim/addons/opensim_integration/models/Arm26/arm26.osim"]

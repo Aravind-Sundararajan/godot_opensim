@@ -905,16 +905,21 @@ func _test_app_shell() -> void:
 ## the only thing that covers these two overlays. It lives in the opensim-core
 ## source tree rather than the Godot project, so the section skips itself when
 ## that tree is absent instead of failing a clean checkout.
-const GAIT_MODEL := "F:/dev/Godot/osim_ext/opensim-core/OpenSim/Examples/Moco/example2DWalking/2D_gait.osim"
+## Resolve a file inside the parent repo's `opensim-core/` checkout across
+## Linux, macOS, and Windows (avoiding machine-specific absolute paths).
+static func _osim_core_path(rel: String) -> String:
+	var root := ProjectSettings.globalize_path("res://").path_join("../opensim-core").simplify_path()
+	return root.path_join(rel)
 
 
 func _test_contact_overlays() -> void:
+	var gait_model := _osim_core_path("OpenSim/Examples/Moco/example2DWalking/2D_gait.osim")
 	print("\n== contacts + forces (gait model) ==")
-	if not FileAccess.file_exists(GAIT_MODEL):
-		print("  SKIP  gait model not present at %s" % GAIT_MODEL)
+	if not FileAccess.file_exists(gait_model):
+		print("  SKIP  gait model not present at %s" % gait_model)
 		return
 
-	if not ModelManager.load_model(GAIT_MODEL, "", false):
+	if not ModelManager.load_model(gait_model, "", false):
 		_check(false, "gait model loads")
 		return
 	_check(true, "gait model loads")
@@ -992,16 +997,14 @@ func _test_contact_overlays() -> void:
 ## to dispatch on radius alone, so a mesh was silently drawn as a ground plane --
 ## wrong geometry in the wrong place. It must dispatch on the concrete type and
 ## load the mesh file instead.
-const CONTACT_MESH_MODEL := "F:/dev/Godot/osim_ext/opensim-core/OpenSim/Tools/Test/visualize_contacts.osim"
-
-
 func _test_contact_mesh() -> void:
+	var contact_mesh_model := _osim_core_path("OpenSim/Tools/Test/visualize_contacts.osim")
 	print("\n== contact meshes ==")
-	if not FileAccess.file_exists(CONTACT_MESH_MODEL):
+	if not FileAccess.file_exists(contact_mesh_model):
 		print("  SKIP  contact-mesh model not present")
 		return
 
-	if not ModelManager.load_model(CONTACT_MESH_MODEL, "", false):
+	if not ModelManager.load_model(contact_mesh_model, "", false):
 		_check(false, "contact-mesh model loads")
 		return
 	_check(true, "contact-mesh model loads")
@@ -1088,20 +1091,18 @@ func _test_contact_mesh() -> void:
 ## driven by playback time rather than by state. Both source shapes are covered:
 ## a bare .mot (plates discovered from column names) and an ExternalLoads .xml
 ## (plates named, with the datafile resolved relative to the .xml).
-const GRF_MOT := "F:/dev/Godot/osim_ext/opensim-core/Applications/CMC/test/gait10dof18musc_subject01_walk_grf.mot"
-const GRF_XML := "F:/dev/Godot/osim_ext/opensim-core/Applications/CMC/test/gait10dof18musc_subject01_walk_grf.xml"
-
-
 func _test_ground_reactions() -> void:
+	var grf_mot := _osim_core_path("Applications/CMC/test/gait10dof18musc_subject01_walk_grf.mot")
+	var grf_xml := _osim_core_path("Applications/CMC/test/gait10dof18musc_subject01_walk_grf.xml")
 	print("\n== ground reactions ==")
-	if not FileAccess.file_exists(GRF_MOT):
-		print("  SKIP  GRF sample not present at %s" % GRF_MOT)
+	if not FileAccess.file_exists(grf_mot):
+		print("  SKIP  GRF sample not present at %s" % grf_mot)
 		return
 
 	var loader := OSimGrfLoader.new()
 
 	# -- bare .mot: plates discovered from the column naming convention --------
-	var data := loader.load_grf(GRF_MOT)
+	var data := loader.load_grf(grf_mot)
 	_check(data != null, "a bare GRF .mot loads")
 	if data == null:
 		return
@@ -1145,8 +1146,8 @@ func _test_ground_reactions() -> void:
 	_check(before.size() >= 0 and after.size() >= 0, "sampling outside the range is safe")
 
 	# -- ExternalLoads .xml: named plates, datafile resolved beside the xml ----
-	if FileAccess.file_exists(GRF_XML):
-		var from_xml := loader.load_grf(GRF_XML)
+	if FileAccess.file_exists(grf_xml):
+		var from_xml := loader.load_grf(grf_xml)
 		_check(from_xml != null, "an ExternalLoads .xml loads")
 		if from_xml != null:
 			print("  xml plates: %s" % str(from_xml.plate_names()))
@@ -1155,13 +1156,13 @@ func _test_ground_reactions() -> void:
 				"plates take their names from the xml, not the columns")
 			_check(String(from_xml.plates[0].get("body", "")).begins_with("calcn"),
 				"applied_to_body is carried through")
-			_check(from_xml.source_path == GRF_XML,
+			_check(from_xml.source_path == grf_xml,
 				"the xml is reported as the source, since that is what was opened")
 			_check(from_xml.frame_count() == data.frame_count(),
 				"the xml resolves to the same datafile the bare load used")
 
 	# -- auto-discovery beside a motion --------------------------------------
-	var found := OSimGrfLoader.find_beside_motion(GRF_MOT)
+	var found := OSimGrfLoader.find_beside_motion(grf_mot)
 	_check(found.get_extension().to_lower() == "xml",
 		"an ExternalLoads .xml is preferred over a bare .mot when both sit together")
 
@@ -1169,7 +1170,7 @@ func _test_ground_reactions() -> void:
 	if not ModelManager.has_model():
 		return
 	_check(not ModelManager.has_ground_reactions(), "no GRF is loaded by default")
-	_check(ModelManager.load_ground_reactions(GRF_MOT), "ModelManager loads a GRF")
+	_check(ModelManager.load_ground_reactions(grf_mot), "ModelManager loads a GRF")
 	_check(ModelManager.has_ground_reactions(), "ModelManager reports it")
 	_check(ModelManager.get_grf_plate_names().size() == 2,
 		"plate names reach the category dropdown")
@@ -1207,7 +1208,7 @@ func _test_ground_reactions() -> void:
 		"a cleared GRF samples to nothing")
 
 	# A GRF belongs to one subject; loading another model must drop it.
-	ModelManager.load_ground_reactions(GRF_MOT)
+	ModelManager.load_ground_reactions(grf_mot)
 	ModelManager.load_model(ProjectSettings.globalize_path(MODEL))
 	_check(not ModelManager.has_ground_reactions(),
 		"loading a different model clears the previous subject's GRF")
@@ -1218,13 +1219,11 @@ func _test_ground_reactions() -> void:
 ## per contact geometry, no point column, and the *same* body resultant repeated
 ## for every geometry on that body -- so they need their own handling. These two
 ## test models are the smallest thing that exercises each.
-const BALL_HUNT_CROSSLEY := "F:/dev/Godot/osim_ext/opensim-core/OpenSim/Simulation/Test/BouncingBall_HuntCrossley.osim"
-const BALL_ELASTIC_FOUNDATION := "F:/dev/Godot/osim_ext/opensim-core/OpenSim/Simulation/Test/BouncingBallModelEF.osim"
-
-
 func _test_other_contact_forces() -> void:
+	var ball_hunt_crossley := _osim_core_path("OpenSim/Simulation/Test/BouncingBall_HuntCrossley.osim")
+	var ball_elastic_foundation := _osim_core_path("OpenSim/Simulation/Test/BouncingBallModelEF.osim")
 	print("\n== HuntCrossley / ElasticFoundation contacts ==")
-	var models := PackedStringArray([BALL_HUNT_CROSSLEY, BALL_ELASTIC_FOUNDATION])
+	var models := PackedStringArray([ball_hunt_crossley, ball_elastic_foundation])
 	for path in models:
 		var label := path.get_file()
 		if not FileAccess.file_exists(path):
@@ -1281,23 +1280,21 @@ func _test_other_contact_forces() -> void:
 ## model kept its default activation and the toggle did nothing. The whole path
 ## (loader keeps them -> playback writes them -> the read reflects the file) is
 ## exercised here.
-const GAIT_MUSCLE_MODEL := "F:/dev/Godot/osim_ext/opensim-core/Applications/CMC/test/gait10dof18musc_subject01.osim"
-const GAIT_STATES := "F:/dev/Godot/osim_ext/opensim-core/Applications/CMC/test/gait10dof18musc_std_walk_subject_states_unix.sto"
-
-
 func _test_muscle_activation() -> void:
+	var gait_muscle_model := _osim_core_path("Applications/CMC/test/gait10dof18musc_subject01.osim")
+	var gait_states := _osim_core_path("Applications/CMC/test/gait10dof18musc_std_walk_subject_states_unix.sto")
 	print("\n== muscle activation from states ==")
-	if not FileAccess.file_exists(GAIT_MUSCLE_MODEL) or not FileAccess.file_exists(GAIT_STATES):
+	if not FileAccess.file_exists(gait_muscle_model) or not FileAccess.file_exists(gait_states):
 		print("  SKIP  gait muscle model / states not present")
 		return
 
-	if not ModelManager.load_model(GAIT_MUSCLE_MODEL, "", false):
+	if not ModelManager.load_model(gait_muscle_model, "", false):
 		_check(false, "gait muscle model loads")
 		return
 
 	# The loader must keep activation columns (filtered to this model's muscles).
 	var loader := OSimMotionLoader.new()
-	var data := loader.load_motion(GAIT_STATES,
+	var data := loader.load_motion(gait_states,
 		ModelManager.get_coordinate_names(),
 		ModelManager.get_coordinate_motion_types(),
 		ModelManager.get_muscle_names())
@@ -1316,7 +1313,7 @@ func _test_muscle_activation() -> void:
 	player.set_motion(data)   # applies the first frame
 
 	# Default (unloaded) activation for comparison: reload the model fresh.
-	ModelManager.load_model(GAIT_MUSCLE_MODEL, "", false)
+	ModelManager.load_model(gait_muscle_model, "", false)
 	var defaults := ModelManager.compute_muscle_activations()
 	var default_spread := _spread(defaults)
 	# Re-apply the motion to the fresh model.

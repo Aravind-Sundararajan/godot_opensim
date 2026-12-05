@@ -22,8 +22,9 @@ tools, identical to them.
 | class | purpose |
 |---|---|
 | `GodotOpenSimTools` | run OpenSim's analysis tools from a setup XML; diff results |
-| `GodotOpenSimRenderData` | extract meshes/transforms for rendering |
-| `GodotOpenSimPoseSolver` | pose a model from coordinate values |
+| `GodotOpenSimAnalysisDriver` | step OpenSim analyses one frame at a time without blocking the UI |
+| `GodotOpenSimRenderData` | extract contacts, forces and wrap objects for rendering |
+| `GodotOpenSimPoseSolver` | interactive IK drag-to-pose solver |
 | `GodotOpenSimOptimizerProbe` | build identity + numerical diagnostics |
 
 ## Requirements
