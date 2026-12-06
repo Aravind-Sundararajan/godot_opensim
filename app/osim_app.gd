@@ -550,29 +550,59 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 func _handle_pose_input(event: InputEvent, viewport_pos: Vector2) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
+			if _player.is_playing():
+				_player.pause()
 			if _drag_controller.begin_drag(viewport_pos):
+				var body_name := _drag_controller.get_dragged_body()
+				var grab_pt = _drag_controller.project_to_drag_plane(viewport_pos)
+				if grab_pt != null:
+					_drag_sphere.global_position = grab_pt as Vector3
 				_drag_sphere.visible = true
-				EventBus.selection_changed.emit("body", _drag_controller.get_dragged_body())
+				EventBus.selection_changed.emit("body", body_name)
+				_status_label.text = "Dragging '%s'..." % body_name
+			else:
+				var any_hit := _drag_controller.pick_body(
+					_camera.project_ray_origin(viewport_pos),
+					_camera.project_ray_normal(viewport_pos),
+					false)
+				if not any_hit.is_empty() and not ModelManager.is_body_movable(String(any_hit["body"])):
+					_status_label.text = "'%s' is welded to ground (0 DOFs) -- left-drag a movable limb segment" % any_hit["body"]
+					push_warning("[Pose] '%s' is welded to ground (0 DOFs); drag a movable limb segment instead." % any_hit["body"])
+			_viewport_container.accept_event()
 		else:
 			_drag_controller.end_drag()
 			_drag_sphere.visible = false
+			_viewport_container.accept_event()
 	elif event is InputEventMouseMotion and _drag_controller.is_dragging():
 		var result := _drag_controller.update_drag(viewport_pos)
 		var target = _drag_controller.project_to_drag_plane(viewport_pos)
 		if target != null:
 			_drag_sphere.global_position = target as Vector3
+		if not result.is_empty() and not result.get("converged", false):
+			var err_msg := String(result.get("error", ""))
+			if not err_msg.is_empty():
+				_status_label.text = "IK solve failed: %s" % err_msg.get_slice("\n", 0)
+				push_warning("[Pose] IK solve failed on '%s': %s" % [
+					_drag_controller.get_dragged_body(), err_msg])
 		# Green when the IK tracks the target, through red as the target
 		# overshoots the reachable set (~5 cm error reads fully red).
 		var marker_error: float = result.get("marker_error", 0.0)
 		_drag_sphere_material.albedo_color = Color(0.15, 0.9, 0.2).lerp(
 			Color(0.95, 0.15, 0.1), clampf(marker_error / 0.05, 0.0, 1.0))
+		_viewport_container.accept_event()
 
 
 func _on_pose_toggled(pressed: bool) -> void:
 	_pose_mode = pressed
-	if not pressed:
+	_toggle_pose.text = "Pose: ON" if pressed else "Pose"
+	if pressed:
+		if _player.is_playing():
+			_player.pause()
+		_status_label.text = "Pose mode ON -- left-drag a movable limb segment in the viewport"
+	else:
 		_drag_controller.end_drag()
 		_drag_sphere.visible = false
+		_status_label.text = "Pose mode OFF"
 
 
 func _on_pin_toggled(_coordinate_name: String, _pinned: bool) -> void:
@@ -1065,7 +1095,11 @@ func _load_settings() -> void:
 	# The browser owns the canvas size; pushing a persisted desktop window size
 	# onto the web build fights the page layout.
 	if not OS.has_feature("web"):
-		get_window().size = config.get_value("layout", "window_size", get_window().size)
+		var saved_size: Vector2i = config.get_value("layout", "window_size", get_window().size)
+		var usable := DisplayServer.screen_get_usable_rect(get_window().current_screen)
+		if usable.size.x > 0 and usable.size.y > 0:
+			saved_size = Vector2i(mini(saved_size.x, usable.size.x), mini(saved_size.y, usable.size.y))
+		get_window().size = saved_size
 
 	# Appearance rides the same file, so a returning web visitor keeps their look.
 	# Start from the named preset, then lay any individually-tweaked fields over

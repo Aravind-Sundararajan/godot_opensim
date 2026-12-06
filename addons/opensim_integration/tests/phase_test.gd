@@ -1575,6 +1575,32 @@ func _test_drag_to_pose(probe_body: String) -> void:
 	_check(not all_pinned_solve.get("converged", true),
 		"0-DOF all-pinned solve catches SimTK::Exception cleanly")
 
+	# Constrained-model regression: models with coupled coordinates marked
+	# <is_free_to_satisfy_constraints>true</is_free_to_satisfy_constraints>
+	# (e.g. Rajagopal_2015 patella/knee couplers) previously caused
+	# AssemblySolver::setupGoals() to throw "mismatch between number of
+	# references and goals" on every drag step.
+	var rajagopal_path := _osim_core_path("Bindings/Java/Matlab/OpenSenseExample/Rajagopal_2015.osim")
+	if FileAccess.file_exists(rajagopal_path):
+		if ModelManager.load_model(rajagopal_path, "", true):
+			var raj_marker := ModelManager.get_marker(
+				GodotOpenSimPoseSolver.drag_marker_name("hand_r"))
+			if raj_marker != null:
+				ModelManager.get_pose_solver().set_grab_point("hand_r", Vector3(0.0, -0.05, 0.0))
+				ModelManager.get_state().invalidatePosition()
+				ModelManager.realize_position()
+				var raj_start: Vector3 = raj_marker.getLocationInGround(ModelManager.get_state())
+				var raj_res := ModelManager.drag_to("hand_r", Vector3(0.0, -0.05, 0.0),
+					raj_start + Vector3(0.05, 0.05, 0.0))
+				print("  Rajagopal_2015 constrained IK: converged=%s err='%s'" % [
+					raj_res.get("converged"), raj_res.get("error", "")])
+				_check(raj_res.get("converged", false),
+					"constrained model (is_free_to_satisfy_constraints) solves IK without setupGoals mismatch")
+		# Reload Arm26 rigged model for subsequent assertions in this section.
+		ModelManager.load_model(abs_path, "", true)
+		state = ModelManager.get_state()
+		solver = ModelManager.get_pose_solver()
+
 	# Arm26's 'base' (ribcage/skull/clavicle/scapula) is welded to ground with
 	# 0 coordinates; movable limbs report true.
 	if "base" in ModelManager.get_body_names():

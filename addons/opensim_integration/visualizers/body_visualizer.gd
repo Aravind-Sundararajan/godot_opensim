@@ -14,6 +14,7 @@ class_name OSimBodyVisualizer
 ## the body frame, so they follow for free.
 
 const PLACEHOLDER_SIZE := Vector3(0.02, 0.02, 0.02)
+const BUNDLED_GEOMETRY_RES := "res://addons/opensim_integration/models/Arm26/Geometry"
 
 var _mesh_cache: Dictionary = {}
 
@@ -141,6 +142,9 @@ func _resolve_mesh_path(mesh_file: String, geometry_path: String) -> String:
 	for extra in ModelManager.get_geometry_search_paths():
 		if not extra in roots:
 			roots.append(extra)
+	var bundled_dir := ProjectSettings.globalize_path(BUNDLED_GEOMETRY_RES)
+	if not bundled_dir.is_empty() and not bundled_dir in roots:
+		roots.append(bundled_dir)
 
 	var candidates: Array[String] = []
 	for root in roots:
