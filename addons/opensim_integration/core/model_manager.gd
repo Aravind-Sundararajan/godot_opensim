@@ -20,6 +20,8 @@ var _geometry_path: String = ""
 ## name -> GodotOpenSimBody / GodotOpenSimCoordinate, cached at load.
 var _bodies: Dictionary = {}
 var _coordinates: Dictionary = {}
+## body_name -> bool (false when welded to Ground with 0 DOFs along its chain).
+var _movable_bodies: Dictionary = {}
 ## joint_name -> GodotOpenSimFrame (the joint's child frame).
 var _joint_frames: Dictionary = {}
 ## Coordinate frames to visualise: joint parent/child frames and body origins.
@@ -108,6 +110,13 @@ func get_user_geometry_search_paths() -> PackedStringArray:
 
 func get_body_names() -> PackedStringArray:
 	return _body_names
+
+
+## True when `body_name` has at least one coordinate between it and Ground.
+## Bodies welded directly (or via a chain of 0-DOF WeldJoints) to Ground cannot
+## move under IK, so drag-to-pose skips them instead of grabbing a fixed base.
+func is_body_movable(body_name: String) -> bool:
+	return _movable_bodies.get(body_name, true)
 
 
 func get_coordinate_names() -> PackedStringArray:
@@ -214,6 +223,7 @@ func unload_model() -> void:
 		EventBus.grf_loaded.emit({})
 	_bodies.clear()
 	_coordinates.clear()
+	_movable_bodies.clear()
 	_joint_frames.clear()
 	_frames.clear()
 	_frame_ids = PackedStringArray()
@@ -263,6 +273,8 @@ func _cache_coordinates() -> void:
 func _cache_joint_frames() -> void:
 	_joint_frames.clear()
 	_joint_names = PackedStringArray()
+	_movable_bodies.clear()
+	var parent_links := {}
 	var joint_set := _model.getJointSet()
 	for i in range(joint_set.getSize()):
 		var joint := joint_set.get_by_index(i)
@@ -274,6 +286,32 @@ func _cache_joint_frames() -> void:
 		var joint_name := joint.getName()
 		_joint_frames[joint_name] = child_frame
 		_joint_names.append(joint_name)
+
+		var child_base := child_frame.findBaseFrame()
+		var parent_frame := joint.getParentFrame()
+		var parent_base := parent_frame.findBaseFrame() if parent_frame != null else null
+		if child_base != null and parent_base != null:
+			parent_links[child_base.getName()] = {
+				"parent": parent_base.getName(),
+				"is_ground": parent_base.getConcreteClassName() == "Ground",
+				"coords": joint.numCoordinates(),
+			}
+
+	for body_name in _body_names:
+		var cur := String(body_name)
+		var movable := true
+		var visited := {}
+		while parent_links.has(cur) and not visited.has(cur):
+			visited[cur] = true
+			var link: Dictionary = parent_links[cur]
+			if int(link["coords"]) > 0:
+				movable = true
+				break
+			if bool(link["is_ground"]):
+				movable = false
+				break
+			cur = String(link["parent"])
+		_movable_bodies[body_name] = movable
 
 
 ## Cache the frames drawn by the frame visualizer: each joint's parent and child

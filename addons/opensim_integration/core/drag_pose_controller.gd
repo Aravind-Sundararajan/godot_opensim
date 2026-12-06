@@ -11,10 +11,12 @@ class_name OSimDragPoseController
 ## Requires the model to have been loaded with_drag_rig -- the solver pulls on
 ## hidden per-body markers that must exist before initSystem().
 ##
-## Picking is ray-vs-AABB against each body's merged geometry bounds, which needs
-## no collision shapes. It picks the right body in most poses but is not
-## mesh-accurate; swap in physics raycasting if precise picking on overlapping
-## segments matters.
+## Picking tests individual bone meshes in mesh-local space (cached TriangleMesh
+## BVH raycast with per-mesh local AABB fallback) rather than a single merged
+## world AABB per body, so multi-bone segments (e.g. Arm26's ribcage + skull +
+## scapula `base`) do not cast a giant bounding box over adjacent limbs. During
+## `begin_drag()`, bodies welded to Ground with 0 DOFs are also skipped so
+## clicking near a welded shoulder/thorax grabs the movable limb underneath.
 
 signal drag_started(body_name: String)
 signal drag_updated(body_name: String, marker_error: float)
@@ -32,11 +34,18 @@ var _body_name: String = ""
 var _grab_local: Vector3 = Vector3.ZERO
 ## Plane through the grab point, facing the camera.
 var _plane: Plane = Plane()
+## mesh instance id -> TriangleMesh BVH cache for exact ray picking.
+var _triangle_meshes: Dictionary = {}
+
+
+func _ready() -> void:
+	EventBus.model_unloaded.connect(func(): _triangle_meshes.clear())
 
 
 func setup(scene: OpenSimScene, camera: Camera3D) -> void:
 	_scene = scene
 	_camera = camera
+	_triangle_meshes.clear()
 
 
 func is_dragging() -> bool:
@@ -55,7 +64,7 @@ func begin_drag(screen_position: Vector2) -> bool:
 	var origin := _camera.project_ray_origin(screen_position)
 	var direction := _camera.project_ray_normal(screen_position)
 
-	var hit := pick_body(origin, direction)
+	var hit := pick_body(origin, direction, true)
 	if hit.is_empty():
 		return false
 
@@ -116,34 +125,77 @@ func project_to_drag_plane(screen_position: Vector2):
 	return _plane.intersects_ray(origin, direction)
 
 
-## Nearest body whose geometry bounds the ray enters.
+## Nearest body whose mesh geometry the ray intersects.
+## When `movable_only` is true, bodies welded to Ground (0 DOFs) are ignored.
 ## Returns {} or {"body": String, "position": Vector3, "distance": float}.
-func pick_body(ray_origin: Vector3, ray_direction: Vector3) -> Dictionary:
-	if _scene == null:
+func pick_body(ray_origin: Vector3, ray_direction: Vector3, movable_only: bool = false) -> Dictionary:
+	if _scene == null or ray_direction.length_squared() < 1e-12:
 		return {}
 
-	var best := {}
-	var best_distance := INF
+	var dir := ray_direction.normalized()
+	var best_tri := {}
+	var best_tri_distance := INF
+	var best_aabb := {}
+	var best_aabb_distance := INF
 
 	for body_name in ModelManager.get_body_names():
+		if movable_only and not ModelManager.is_body_movable(body_name):
+			continue
 		var node: Node3D = _scene.get_body_node(body_name)
-		if node == null:
+		if node == null or not node.is_visible_in_tree():
 			continue
 
-		var bounds := _world_bounds(node)
-		if bounds.size == Vector3.ZERO:
-			continue
+		for child in node.find_children("*", "MeshInstance3D", true, false):
+			var mesh_instance := child as MeshInstance3D
+			if mesh_instance == null or mesh_instance.mesh == null or not mesh_instance.is_visible_in_tree():
+				continue
 
-		var hit = bounds.intersects_ray(ray_origin, ray_direction)
-		if hit == null:
-			continue
+			var local_aabb := mesh_instance.mesh.get_aabb()
+			if local_aabb.size == Vector3.ZERO:
+				continue
 
-		var distance: float = ray_origin.distance_to(hit as Vector3)
-		if distance < best_distance:
-			best_distance = distance
-			best = {"body": body_name, "position": hit, "distance": distance}
+			var to_local := mesh_instance.global_transform.affine_inverse()
+			var local_origin := to_local * ray_origin
+			var local_dir_unnorm := to_local.basis * dir
+			if local_dir_unnorm.length_squared() < 1e-12:
+				continue
+			var local_dir := local_dir_unnorm.normalized()
 
-	return best
+			var starts_inside := local_aabb.has_point(local_origin)
+			var aabb_hit = local_aabb.intersects_ray(local_origin, local_dir)
+			if not starts_inside and aabb_hit == null:
+				continue
+
+			var tri_mesh := _get_triangle_mesh(mesh_instance.mesh)
+			if tri_mesh != null:
+				var tri_hit := tri_mesh.intersect_ray(local_origin, local_dir)
+				if not tri_hit.is_empty():
+					var world_pos: Vector3 = mesh_instance.global_transform * (tri_hit["position"] as Vector3)
+					var tri_dist := ray_origin.distance_to(world_pos)
+					if tri_dist < best_tri_distance:
+						best_tri_distance = tri_dist
+						best_tri = {"body": body_name, "position": world_pos, "distance": tri_dist}
+					continue
+
+			if aabb_hit != null:
+				var world_aabb_pos: Vector3 = mesh_instance.global_transform * (aabb_hit as Vector3)
+				var aabb_dist := ray_origin.distance_to(world_aabb_pos)
+				if aabb_dist < best_aabb_distance:
+					best_aabb_distance = aabb_dist
+					best_aabb = {"body": body_name, "position": world_aabb_pos, "distance": aabb_dist}
+
+	if not best_tri.is_empty():
+		return best_tri
+	return best_aabb
+
+
+func _get_triangle_mesh(mesh: Mesh) -> TriangleMesh:
+	var id := mesh.get_instance_id()
+	if _triangle_meshes.has(id):
+		return _triangle_meshes[id]
+	var tri := mesh.generate_triangle_mesh() if mesh.get_faces().size() > 0 else null
+	_triangle_meshes[id] = tri
+	return tri
 
 
 ## Merged world-space bounds of a body's mesh geometry.

@@ -825,6 +825,80 @@ func _test_app_shell() -> void:
 		ModelManager.get_coordinate_names()[0], false)
 	app._root_coordinates = PackedStringArray()
 
+	print("\n== app pose mode drag (UI input + out-of-reach + welded base) ==")
+	var pose_vp_container: Control = app.get_node("%ViewportContainer")
+	pose_vp_container.set_size(Vector2(1280, 720))
+	app._sync_viewport_size()
+	cam.apply_preset("front", app_scene.compute_bounds(), true)
+	var toggle_pose_btn: CheckButton = app.get_node("%TogglePose")
+	toggle_pose_btn.button_pressed = true
+	_check(app._pose_mode, "TogglePose enables interactive pose mode")
+
+	var forearm_node: Node3D = app_scene.get_body_node("r_ulna_radius_hand")
+	var forearm_world: Vector3 = forearm_node.global_transform * Vector3(0.0, -0.15, 0.0)
+	var forearm_screen: Vector2 = cam.unproject_position(forearm_world)
+
+	var press_ev := InputEventMouseButton.new()
+	press_ev.button_index = MOUSE_BUTTON_LEFT
+	press_ev.pressed = true
+	press_ev.position = forearm_screen
+	app._on_viewport_gui_input(press_ev)
+	_check(app_drag.is_dragging(), "viewport left-click in Pose Mode starts IK drag")
+	_check(app_drag.get_dragged_body() != "base",
+		"Pose Mode click on arm picks movable limb rather than welded base")
+
+	var ui_coords_before := ModelManager.get_coordinate_values()
+	for step in range(1, 16):
+		var motion_ev := InputEventMouseMotion.new()
+		motion_ev.position = (forearm_screen + Vector2(step * 8.0, -step * 6.0)
+			if step <= 10 else forearm_screen + Vector2(step * 400.0, -step * 400.0))
+		app._on_viewport_gui_input(motion_ev)
+
+	var ui_coords_after := ModelManager.get_coordinate_values()
+	var ui_moved := false
+	for cname in ui_coords_before:
+		if not is_equal_approx(float(ui_coords_before[cname]), float(ui_coords_after[cname])):
+			ui_moved = true
+	_check(ui_moved, "interactive viewport drag updates joint coordinates and survives overshoot")
+
+	var release_ev := InputEventMouseButton.new()
+	release_ev.button_index = MOUSE_BUTTON_LEFT
+	release_ev.pressed = false
+	release_ev.position = forearm_screen
+	app._on_viewport_gui_input(release_ev)
+	_check(not app_drag.is_dragging(), "mouse release ends interactive Pose Mode drag")
+
+	var ever_picked_welded_base := false
+	for gx in range(8):
+		for gy in range(8):
+			var sample_pos := Vector2(160.0 * gx + 80.0, 90.0 * gy + 45.0)
+			if app_drag.begin_drag(sample_pos):
+				if app_drag.get_dragged_body() == "base":
+					ever_picked_welded_base = true
+				app_drag.end_drag()
+	_check(not ever_picked_welded_base,
+		"Pose Mode never grabs ground-welded 'base' anywhere in the viewport")
+
+	toggle_pose_btn.button_pressed = false
+	var base_node_sel: Node3D = app_scene.get_body_node("base")
+	var base_meshes := base_node_sel.find_children("*", "MeshInstance3D", true, false)
+	var skull_world_pt := Vector3.ZERO
+	for m in base_meshes:
+		var mi := m as MeshInstance3D
+		if mi != null and mi.mesh != null and mi.mesh.get_faces().size() >= 3:
+			var faces := mi.mesh.get_faces()
+			var tri_center := (faces[0] + faces[1] + faces[2]) / 3.0
+			var candidate := mi.global_transform * tri_center
+			if candidate.y > skull_world_pt.y or skull_world_pt == Vector3.ZERO:
+				skull_world_pt = candidate
+	var ray_to_base := (skull_world_pt - cam.global_position).normalized()
+	var select_pick := app_drag.pick_body(cam.global_position, ray_to_base, false)
+	_check(select_pick.get("body", "") == "base",
+		"normal Selection Mode still picks welded 'base' when clicking its meshes")
+	var pose_pick := app_drag.pick_body(cam.global_position, ray_to_base, true)
+	_check(pose_pick.get("body", "") != "base",
+		"movable_only ray through 'base' ignores the welded base")
+
 	print("\n== geometry search paths ==")
 	# A model's own Geometry folder always leads; user-added folders follow,
 	# newest first, so pointing at a shared library once fixes later models too.
@@ -1478,6 +1552,36 @@ func _test_drag_to_pose(probe_body: String) -> void:
 	var bad := ModelManager.drag_to("no_such_body", Vector3.ZERO, Vector3.ZERO)
 	_check(not bad.get("converged", true), "unknown body fails without converging")
 	print("  unknown body error: '%s'" % bad.get("error", ""))
+
+	# Cross-DSO C++ exception regression: non-finite targets and zero-free-DOF
+	# solves throw OpenSim::Exception / SimTK::Exception inside libosimSimulation
+	# and Simbody. On Linux, static libstdc++/libgcc in the GDExtension previously
+	# aborted (_Unwind_Resume -> SIGABRT) instead of catching and rolling back.
+	var pose_before_throw := ModelManager.get_coordinate_values()
+	var nan_solve := ModelManager.drag_to(probe_body, GRAB_LOCAL, Vector3(NAN, 0.0, 0.0))
+	_check(not nan_solve.get("converged", true),
+		"NaN target catches AssemblySolver::assemble() exception without crashing")
+	_check(not String(nan_solve.get("error", "")).is_empty(),
+		"failed assemble() reports its exception message")
+	var pose_after_nan := ModelManager.get_coordinate_values()
+	var rolled_back := true
+	for c_name in pose_before_throw:
+		if not is_equal_approx(float(pose_after_nan.get(c_name, NAN)), float(pose_before_throw[c_name])):
+			rolled_back = false
+	_check(rolled_back, "failed solve rolls coordinates back to the incoming pose")
+
+	var all_pinned_solve := ModelManager.drag_to(
+		probe_body, GRAB_LOCAL, Vector3(5.0, 5.0, 5.0), ModelManager.get_coordinate_names())
+	_check(not all_pinned_solve.get("converged", true),
+		"0-DOF all-pinned solve catches SimTK::Exception cleanly")
+
+	# Arm26's 'base' (ribcage/skull/clavicle/scapula) is welded to ground with
+	# 0 coordinates; movable limbs report true.
+	if "base" in ModelManager.get_body_names():
+		_check(not ModelManager.is_body_movable("base"),
+			"ground-welded 'base' body is marked non-movable for IK")
+	_check(ModelManager.is_body_movable(probe_body),
+		"articulated limb body is marked movable for IK")
 
 	_test_drag_controller(probe_body)
 	_test_editor_dock()
