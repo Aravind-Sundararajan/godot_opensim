@@ -12,13 +12,13 @@ The Godot 4 project and `opensim_integration` addon for [gd-osim](https://github
 
 *Interactive viewer: model outliner, 3D viewport, coordinate sliders, inspector, and motion transport.*
 
-![OpenSim pipeline progression across gait](docs/media/fig0_banner.png)
+![Body selection, coordinate frames, mass centers, and inspector](docs/media/gui_activation_inspector.png)
 
-*Pipeline stages rendered from OpenSim results: markers, inverse kinematics, ground reaction forces, joint reactions, and muscle activations.*
+*Selecting `r_ulna_radius_hand` in the outliner or 3D viewport highlights the body, displays its transform and mesh count in the Inspector, and toggles coordinate frames, mass centers, and muscle activations.*
 
-![Gait cycle muscle activation strip](docs/media/fig2_gait_strip.png)
+![Appearance customization dialog](docs/media/gui_appearance_panel.png)
 
-*Full-body gait cycle strip with muscle activation coloring.*
+*Built-in Appearance dialog (`View -> Appearance...`) with lighting presets, category overrides, background gradient, and floor grid controls.*
 
 ## Quick Start
 
