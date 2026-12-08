@@ -79,84 +79,81 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="ActionBar" type="HBoxContainer" parent="Main" unique_id=1503756165]
+[node name="PanelContainer" type="PanelContainer" parent="Main" unique_id=945768150]
 layout_mode = 2
 
-[node name="OpenButton" type="Button" parent="Main/ActionBar" unique_id=343524990]
+[node name="ActionBar" type="HBoxContainer" parent="Main/PanelContainer" unique_id=1503756165]
+layout_mode = 2
+
+[node name="OpenButton" type="Button" parent="Main/PanelContainer/ActionBar" unique_id=343524990]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Open Model..."
 
-[node name="OpenMotionButton" type="Button" parent="Main/ActionBar" unique_id=913652899]
+[node name="OpenMotionButton" type="Button" parent="Main/PanelContainer/ActionBar" unique_id=913652899]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Open Motion..."
 
-[node name="OpenGrfButton" type="Button" parent="Main/ActionBar" unique_id=1815145345]
+[node name="OpenGrfButton" type="Button" parent="Main/PanelContainer/ActionBar" unique_id=1815145345]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Load measured ground reaction forces (.mot/.sto, or an ExternalLoads .xml). Opening a motion looks for one beside it automatically."
 text = "Open GRF..."
 
-[node name="RecentMenu" type="MenuButton" parent="Main/ActionBar" unique_id=1316347064]
+[node name="RecentMenu" type="MenuButton" parent="Main/PanelContainer/ActionBar" unique_id=1316347064]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Recent"
 
-[node name="UnloadMenu" type="MenuButton" parent="Main/ActionBar" unique_id=381414553]
+[node name="UnloadMenu" type="MenuButton" parent="Main/PanelContainer/ActionBar" unique_id=381414553]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Unload the current model, motion, or ground reactions."
 text = "Unload"
 
-[node name="ModelPathEdit" type="LineEdit" parent="Main/ActionBar" unique_id=772272686]
+[node name="ModelPathEdit" type="LineEdit" parent="Main/PanelContainer/ActionBar" unique_id=772272686]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 placeholder_text = "Path to OpenSim model (.osim)"
 editable = false
 
-[node name="GeometryBrowseButton" type="Button" parent="Main/ActionBar" unique_id=1556871731]
+[node name="GeometryBrowseButton" type="Button" parent="Main/PanelContainer/ActionBar" unique_id=1556871731]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Geometry..."
 
-[node name="GeometryPathEdit" type="LineEdit" parent="Main/ActionBar" unique_id=1765085731]
+[node name="GeometryPathEdit" type="LineEdit" parent="Main/PanelContainer/ActionBar" unique_id=1765085731]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 placeholder_text = "Geometry folder (blank = auto-detect)"
 
-[node name="VSeparator" type="VSeparator" parent="Main/ActionBar" unique_id=424939302]
-layout_mode = 2
-
-[node name="ViewMenu" type="MenuButton" parent="Main/ActionBar" unique_id=2046350954]
+[node name="ViewMenu" type="MenuButton" parent="Main/PanelContainer/ActionBar" unique_id=2046350954]
 unique_name_in_owner = true
 layout_mode = 2
 text = "View"
 
-[node name="VSeparator2" type="VSeparator" parent="Main/ActionBar" unique_id=2110628446]
-layout_mode = 2
-
-[node name="TogglePose" type="CheckButton" parent="Main/ActionBar" unique_id=219070749]
+[node name="TogglePose" type="CheckButton" parent="Main/PanelContainer/ActionBar" unique_id=219070749]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Drag-to-pose: left-drag a body to articulate the model with IK. Right-click a coordinate row to pin it."
 text = "Pose"
 
-[node name="PinRootButton" type="CheckButton" parent="Main/ActionBar" unique_id=852879395]
+[node name="PinRootButton" type="CheckButton" parent="Main/PanelContainer/ActionBar" unique_id=852879395]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 tooltip_text = "Hold the floating base still during drag-to-pose, so dragging a limb articulates the skeleton instead of walking the whole model."
 text = "Pin Root"
 
-[node name="RegLabel" type="Label" parent="Main/ActionBar" unique_id=1313029150]
+[node name="RegLabel" type="Label" parent="Main/PanelContainer/ActionBar" unique_id=1313029150]
 layout_mode = 2
 tooltip_text = "IK regularization: 0 = exact tracking, higher = smoother but less accurate"
 text = "IK reg"
 
-[node name="RegWeightSlider" type="HSlider" parent="Main/ActionBar" unique_id=1325039038]
+[node name="RegWeightSlider" type="HSlider" parent="Main/PanelContainer/ActionBar" unique_id=1325039038]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(90, 0)
 layout_mode = 2
@@ -166,106 +163,106 @@ max_value = 0.1
 step = 0.005
 value = 0.01
 
-[node name="VSeparator3" type="VSeparator" parent="Main/ActionBar" unique_id=550994676]
-layout_mode = 2
-
-[node name="FrameButton" type="Button" parent="Main/ActionBar" unique_id=1129404802]
+[node name="FrameButton" type="Button" parent="Main/PanelContainer/ActionBar" unique_id=1129404802]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Frame the model: recenter and fit the camera to it. Useful after loading a motion that moves the model far from the origin."
 text = "Frame"
 
-[node name="FollowLabel" type="Label" parent="Main/ActionBar" unique_id=532225488]
+[node name="FollowLabel" type="Label" parent="Main/PanelContainer/ActionBar" unique_id=532225488]
 layout_mode = 2
 tooltip_text = "Keep a body in frame during playback. Tracking is applied as an offset from where the body was when you switched it on, so engaging it never jumps the view."
 text = "Follow"
 
-[node name="FollowPicker" type="OptionButton" parent="Main/ActionBar" unique_id=1870609431]
+[node name="FollowPicker" type="OptionButton" parent="Main/PanelContainer/ActionBar" unique_id=1870609431]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(110, 0)
 layout_mode = 2
 
-[node name="DisplayBar" type="HBoxContainer" parent="Main" unique_id=606331824]
+[node name="PanelContainer2" type="PanelContainer" parent="Main" unique_id=14399792]
 layout_mode = 2
 
-[node name="DisplayLabel" type="Label" parent="Main/DisplayBar" unique_id=1089584927]
+[node name="DisplayBar" type="HBoxContainer" parent="Main/PanelContainer2" unique_id=606331824]
+layout_mode = 2
+
+[node name="DisplayLabel" type="Label" parent="Main/PanelContainer2/DisplayBar" unique_id=1089584927]
 layout_mode = 2
 text = "Show:"
 
-[node name="ToggleBodies" type="MenuButton" parent="Main/DisplayBar" unique_id=1770914025]
+[node name="ToggleBodies" type="MenuButton" parent="Main/PanelContainer2/DisplayBar" unique_id=1770914025]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Bodies"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleJoints" type="MenuButton" parent="Main/DisplayBar" unique_id=1118364694]
+[node name="ToggleJoints" type="MenuButton" parent="Main/PanelContainer2/DisplayBar" unique_id=1118364694]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Joints"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleMarkers" type="MenuButton" parent="Main/DisplayBar" unique_id=2132791346]
+[node name="ToggleMarkers" type="MenuButton" parent="Main/PanelContainer2/DisplayBar" unique_id=2132791346]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Markers"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleMuscles" type="MenuButton" parent="Main/DisplayBar" unique_id=28137020]
+[node name="ToggleMuscles" type="MenuButton" parent="Main/PanelContainer2/DisplayBar" unique_id=28137020]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Muscles"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleFrames" type="MenuButton" parent="Main/DisplayBar" unique_id=49973032]
+[node name="ToggleFrames" type="MenuButton" parent="Main/PanelContainer2/DisplayBar" unique_id=49973032]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show coordinate frames: joint parent (orange) / child (cyan) frames and body origins (white), as RGB axis triads."
 text = "Frames"
 script = ExtResource("9_catmenu")
 
-[node name="TogglePathPoints" type="MenuButton" parent="Main/DisplayBar" unique_id=1312203655]
+[node name="TogglePathPoints" type="MenuButton" parent="Main/PanelContainer2/DisplayBar" unique_id=1312203655]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show muscle path points (via points and wrap points) as beads along each muscle path."
 text = "Path Pts"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleWrap" type="MenuButton" parent="Main/DisplayBar" unique_id=647087240]
+[node name="ToggleWrap" type="MenuButton" parent="Main/PanelContainer2/DisplayBar" unique_id=647087240]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show muscle wrapping surfaces (cylinders, spheres, ellipsoids) as translucent shapes."
 text = "Wrap"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleContacts" type="MenuButton" parent="Main/DisplayBar" unique_id=650867247]
+[node name="ToggleContacts" type="MenuButton" parent="Main/PanelContainer2/DisplayBar" unique_id=650867247]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show contact geometry: contact spheres and half-space planes used for contact forces."
 text = "Contacts"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleForces" type="MenuButton" parent="Main/DisplayBar" unique_id=926159984]
+[node name="ToggleForces" type="MenuButton" parent="Main/PanelContainer2/DisplayBar" unique_id=926159984]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show forces as arrows at their application point (requires a Dynamics realize per frame -- costs performance)."
 text = "Forces"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleMassCenters" type="MenuButton" parent="Main/DisplayBar" unique_id=514016593]
+[node name="ToggleMassCenters" type="MenuButton" parent="Main/PanelContainer2/DisplayBar" unique_id=514016593]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show each body's centre of mass as a small gold sphere."
 text = "Mass Ctrs"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleGroundReactions" type="MenuButton" parent="Main/DisplayBar" unique_id=1889231463]
+[node name="ToggleGroundReactions" type="MenuButton" parent="Main/PanelContainer2/DisplayBar" unique_id=1889231463]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show measured ground reaction forces from a loaded GRF file, as amber arrows at their centre of pressure. Load one with Open GRF."
 text = "Ground Rxn"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleActivation" type="CheckButton" parent="Main/DisplayBar" unique_id=1776374749]
+[node name="ToggleActivation" type="CheckButton" parent="Main/PanelContainer2/DisplayBar" unique_id=1776374749]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Colour muscles by activation (requires a Dynamics realize per frame -- costs performance)"
@@ -350,22 +347,25 @@ custom_minimum_size = Vector2(0, 140)
 layout_mode = 2
 script = ExtResource("8_insp")
 
-[node name="TransportBar" type="HBoxContainer" parent="Main" unique_id=1815544417]
+[node name="PanelContainer3" type="PanelContainer" parent="Main" unique_id=1612543416]
 layout_mode = 2
 
-[node name="PlayPauseButton" type="Button" parent="Main/TransportBar" unique_id=917270745]
+[node name="TransportBar" type="HBoxContainer" parent="Main/PanelContainer3" unique_id=1815544417]
+layout_mode = 2
+
+[node name="PlayPauseButton" type="Button" parent="Main/PanelContainer3/TransportBar" unique_id=917270745]
 unique_name_in_owner = true
 layout_mode = 2
 disabled = true
 text = "Play"
 
-[node name="StopButton" type="Button" parent="Main/TransportBar" unique_id=67832825]
+[node name="StopButton" type="Button" parent="Main/PanelContainer3/TransportBar" unique_id=67832825]
 unique_name_in_owner = true
 layout_mode = 2
 disabled = true
 text = "Stop"
 
-[node name="TimeSlider" type="HSlider" parent="Main/TransportBar" unique_id=253901931]
+[node name="TimeSlider" type="HSlider" parent="Main/PanelContainer3/TransportBar" unique_id=253901931]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -373,7 +373,7 @@ size_flags_vertical = 4
 step = 0.001
 editable = false
 
-[node name="SpeedSpinBox" type="SpinBox" parent="Main/TransportBar" unique_id=1532501030]
+[node name="SpeedSpinBox" type="SpinBox" parent="Main/PanelContainer3/TransportBar" unique_id=1532501030]
 unique_name_in_owner = true
 layout_mode = 2
 min_value = 0.1
@@ -382,24 +382,31 @@ step = 0.1
 value = 1.0
 suffix = "x"
 
-[node name="LoopCheckBox" type="CheckBox" parent="Main/TransportBar" unique_id=355488935]
+[node name="LoopCheckBox" type="CheckBox" parent="Main/PanelContainer3/TransportBar" unique_id=355488935]
 unique_name_in_owner = true
 layout_mode = 2
 button_pressed = true
 text = "Loop"
 
-[node name="TimeLabel" type="Label" parent="Main/TransportBar" unique_id=2134457543]
+[node name="TimeLabel" type="Label" parent="Main/PanelContainer3/TransportBar" unique_id=2134457543]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(150, 0)
 layout_mode = 2
 text = "no motion"
 horizontal_alignment = 2
 
-[node name="StatusBar" type="HBoxContainer" parent="Main" unique_id=211897923]
+[node name="PanelContainer4" type="PanelContainer" parent="Main" unique_id=1713575253]
 layout_mode = 2
 
-[node name="StatusLabel" type="Label" parent="Main/StatusBar" unique_id=1748787444]
+[node name="StatusBar" type="HBoxContainer" parent="Main/PanelContainer4" unique_id=211897923]
+layout_mode = 2
+size_flags_vertical = 0
+alignment = 1
+
+[node name="StatusLabel" type="Label" parent="Main/PanelContainer4/StatusBar" unique_id=1748787444]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 0
 text = "Ready"
+vertical_alignment = 1
