@@ -15,6 +15,9 @@ extends Node
 
 const UPLOAD_DIR := "user://uploads"
 const GEOMETRY_DIR := "user://geometry"
+## Guard against single-file or folder uploads exhausting Wasm32's 2 GB linear
+## memory during FileReader DataURL + base64 decode (~3-4x peak amplification).
+const MAX_UPLOAD_BYTES := 200 * 1024 * 1024
 
 var _callback_ref: JavaScriptObject      # kept alive; JS holds a ref to it
 var _on_done: Callable
@@ -55,22 +58,31 @@ func request_file(accept: String, on_done: Callable) -> void:
 	# accumulate nodes. Escape the accept string into the JS literal.
 	var js := """
 	(function() {
+		var maxBytes = %d;
 		var input = document.createElement('input');
 		input.type = 'file';
-		input.accept = '%s';
+		input.accept = %s;
 		input.style.display = 'none';
 		document.body.appendChild(input);
+		function finish(data, name) {
+			var cb = window.godotOsimFileCb;
+			delete window.godotOsimFileCb;
+			if (input.parentNode) { input.parentNode.removeChild(input); }
+			if (cb) { cb(data, name); }
+		}
 		input.onchange = function(e) {
 			var f = e.target.files[0];
-			if (!f) { window.godotOsimFileCb('', ''); document.body.removeChild(input); return; }
+			if (!f) { finish('', ''); return; }
+			if (f.size > maxBytes) { finish('__ERR_TOO_LARGE__', f.name); return; }
 			var r = new FileReader();
-			r.onload = function() { window.godotOsimFileCb(r.result, f.name); document.body.removeChild(input); };
-			r.onerror = function() { window.godotOsimFileCb('', ''); document.body.removeChild(input); };
+			r.onload = function() { finish(r.result, f.name); };
+			r.onerror = function() { finish('', ''); };
 			r.readAsDataURL(f);
 		};
+		input.oncancel = function() { finish('', ''); };
 		input.click();
 	})();
-	""" % _accept
+	""" % [MAX_UPLOAD_BYTES, JSON.stringify(_accept)]
 	JavaScriptBridge.eval(js, true)
 
 
@@ -79,6 +91,13 @@ func _on_bytes_from_js(args: Array) -> void:
 	var filename := String(args[1])
 	var done := _on_done
 	_on_done = Callable()
+
+	if data_url == "__ERR_TOO_LARGE__":
+		push_warning("[WebFile] rejected %s (exceeds %d MB upload limit)" % [
+			filename.get_file(), MAX_UPLOAD_BYTES / (1024 * 1024)])
+		if done.is_valid():
+			done.call("")
+		return
 
 	if data_url.is_empty() or filename.is_empty():
 		if done.is_valid():
@@ -139,32 +158,56 @@ func request_directory(on_done: Callable) -> void:
 	# are read; the rest of the folder (textures, scripts) is skipped.
 	var js := """
 	(function() {
+		var maxBytes = %d;
+		var usedBytes = 0;
 		var input = document.createElement('input');
 		input.type = 'file';
 		input.webkitdirectory = true;
 		input.multiple = true;
 		input.style.display = 'none';
 		document.body.appendChild(input);
+		function cleanup() {
+			delete window.godotOsimDirCb;
+			if (input.parentNode) { input.parentNode.removeChild(input); }
+		}
 		input.onchange = function(e) {
 			var files = Array.prototype.slice.call(e.target.files)
-				.filter(function(f) { return /\\.(vtp|stl|obj|ply)$/i.test(f.name); });
+				.filter(function(f) { return /\\.(vtp|stl|obj|ply)$/i.test(f.name) && f.size <= maxBytes; });
 			var total = files.length;
-			if (total === 0) { window.godotOsimDirCb('', '', 0, 0); document.body.removeChild(input); return; }
+			if (total === 0) { var cb = window.godotOsimDirCb; cleanup(); if (cb) { cb('', '', 0, 0); } return; }
 			var i = 0;
 			function next() {
-				if (i >= total) { document.body.removeChild(input); return; }
+				if (i >= total) { cleanup(); return; }
 				var f = files[i];
+				if (usedBytes + f.size > maxBytes) {
+					var cb = window.godotOsimDirCb;
+					cleanup();
+					if (cb) { cb('', '', total - 1, total); }
+					return;
+				}
+				usedBytes += f.size;
 				var r = new FileReader();
-				r.onload = function() { window.godotOsimDirCb(r.result, f.name, i, total); i++; next(); };
-				r.onerror = function() { i++; next(); };
+				r.onload = function() {
+					var cb = window.godotOsimDirCb;
+					if (i >= total - 1) { cleanup(); }
+					if (cb) { cb(r.result, f.name, i, total); }
+					i++;
+					if (i < total) { next(); }
+				};
+				r.onerror = function() {
+					var cb = window.godotOsimDirCb;
+					if (i >= total - 1) { cleanup(); if (cb) { cb('', '', i, total); } }
+					i++;
+					if (i < total) { next(); }
+				};
 				r.readAsDataURL(f);
 			}
 			next();
 		};
-		input.oncancel = function() { window.godotOsimDirCb('', '', 0, 0); document.body.removeChild(input); };
+		input.oncancel = function() { var cb = window.godotOsimDirCb; cleanup(); if (cb) { cb('', '', 0, 0); } };
 		input.click();
 	})();
-	"""
+	""" % MAX_UPLOAD_BYTES
 	JavaScriptBridge.eval(js, true)
 
 

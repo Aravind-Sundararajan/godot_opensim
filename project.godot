@@ -40,10 +40,3 @@ enabled=PackedStringArray("res://addons/opensim_integration/plugin.cfg")
 [gui]
 
 theme/custom="res://app/theme/osim_theme.tres"
-
-[opensim_integration]
-
-settings/executable_path=""
-settings/models_path=""
-settings/geometry_path="res://addons/opensim_integration/models/Arm26/Geometry"
-settings/recent_models=["/home/aspectw/godot/gd-osim/godot_opensim/addons/opensim_integration/models/Arm26/arm26.osim"]

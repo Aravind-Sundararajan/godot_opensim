@@ -1,0 +1,136 @@
+THIRD-PARTY SOFTWARE AND ASSET NOTICES
+======================================
+
+gd-osim / OpenSim Integration for Godot
+Copyright 2026 Aravind Sundararajan
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Trademark Disclaimer:
+"OpenSim" is a trademark/project of Stanford University and the OpenSim
+Initiative. gd-osim / OpenSim Integration for Godot is an independent,
+unofficial integration and is not affiliated with, sponsored by, or endorsed
+by Stanford University or the OpenSim Project.
+
+This distribution bundles, links against, or adapts components from the
+following third-party open-source software and open-content works:
+
+------------------------------------------------------------------------------
+1. OpenSim (opensim-core 4.6)
+   https://github.com/opensim-org/opensim-core
+   Copyright (c) 2005-2026 Stanford University and the Authors.
+   Licensed under the Apache License, Version 2.0.
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Citation:
+   Delp SL, Anderson FC, Arnold AS, Loan P, Habib A, John CT, Guendelman E,
+   Thelen DG. OpenSim: open-source software to create and analyze dynamic
+   simulations of movement. IEEE Transactions on Biomedical Engineering.
+   2007;54(11):1940-1950.
+
+   Seth A, Hicks JL, Uchida TK, Habib A, Dembia CL, Dunne JJ, Ong CF,
+   DeMers MS, Rajagopal A, Millard M, Hamner SR, Arnold EM, Yong JR,
+   Lakshmikanth SK, Sherman MA, Ku JP, Delp SL. OpenSim: Simulating
+   musculoskeletal dynamics and neuromuscular control to study human and
+   animal movement. PLoS Computational Biology. 2018;14(7):e1006223.
+
+------------------------------------------------------------------------------
+2. Simbody (3.9.0)
+   https://github.com/simbody/simbody
+   Copyright (c) 2005-2026 Stanford University and the Authors.
+   Licensed under the Apache License, Version 2.0.
+   http://www.apache.org/licenses/LICENSE-2.0
+
+------------------------------------------------------------------------------
+3. OpenSim Sample Musculoskeletal Models & Bone Geometry (Arm26, Gait2354)
+   Bundled under addons/opensim_integration/models/
+   Licensed under Creative Commons Attribution 3.0 Unported (CC BY 3.0).
+   https://creativecommons.org/licenses/by/3.0/
+
+   - Arm26: The OpenSim Development Team (Reinbolt, J; Seth, A; Habib, A;
+     Hamner, S), adapted from a model originally created by Kate Holzbaur
+     (Holzbaur KRS, Murray WM, Delp SL, Annals of Biomedical Engineering 33,
+     829-840, 2005).
+   - Gait2354: Delp SL, Loan JP, Hoy MG, Zajac FE, Topp EL, Rosen JM,
+     Thelen DG, Anderson FC, Seth A (Univ. of Wisconsin-Madison and Stanford
+     University).
+
+------------------------------------------------------------------------------
+4. Godot Engine & godot-cpp
+   https://godotengine.org / https://github.com/godotengine/godot-cpp
+   Copyright (c) 2014-present Godot Engine contributors.
+   Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
+   Licensed under the MIT License:
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+   FreeType Notice (bundled in Godot Engine exports):
+   Portions of this software are copyright (c) 1996-2026 The FreeType Project
+   (www.freetype.org). All rights reserved.
+
+   ENet Notice (bundled in Godot Engine exports):
+   Copyright (c) 2002-2020 Lee Salzman. Licensed under the MIT License.
+
+   mbedTLS Notice (bundled in Godot Engine exports):
+   Copyright The Mbed TLS Contributors. Licensed under the Apache License,
+   Version 2.0.
+
+------------------------------------------------------------------------------
+5. spdlog (v1.15.3) and bundled fmt
+   https://github.com/gabime/spdlog / https://github.com/fmtlib/fmt
+   spdlog Copyright (c) 2016 Gabi Melman.
+   fmt Copyright (c) 2012-present Victor Zverovich and fmt contributors.
+   Licensed under the MIT License.
+
+------------------------------------------------------------------------------
+6. BLIS (BLAS-like Library Instantiation Software, WebAssembly builds)
+   https://github.com/flame/blis
+   Copyright (c) 2014-2025, The University of Texas at Austin.
+   All rights reserved.
+   Licensed under the BSD 3-Clause License:
+
+   Redistribution and use in source and binary forms, with or without
+   modification, are permitted provided that the following conditions are met:
+   1. Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimer.
+   2. Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimer in the documentation
+      and/or other materials provided with the distribution.
+   3. Neither the name of The University of Texas at Austin nor the names of its
+      contributors may be used to endorse or promote products derived from this
+      software without specific prior written permission.
+
+   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+   AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+   IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+   ARE DISCLAIMED.
+
+------------------------------------------------------------------------------
+7. semicolon-lapack (C translation of Reference LAPACK, WebAssembly builds)
+   https://github.com/ilayn/semicolon-lapack
+   Copyright (c) Ilhan Polat.
+   Reference LAPACK Copyright (c) 1992-2025 The University of Tennessee and
+   The University of Tennessee Research Foundation; The University of
+   California Berkeley; The University of Colorado Denver. All rights reserved.
+   Licensed under the BSD 3-Clause License.
+
+------------------------------------------------------------------------------
+8. gd-obj (addons/opensim_integration/scripts/ObjParse.gd)
+   https://github.com/Ezcha/gd-obj
+   Copyright (c) 2018 Ezcha and contributors (deakcor, kb173, jeffgamedev).
+   Licensed under the MIT License.

@@ -14,9 +14,6 @@ class_name OSimBodyVisualizer
 ## the body frame, so they follow for free.
 
 const PLACEHOLDER_SIZE := Vector3(0.02, 0.02, 0.02)
-const BUNDLED_GEOMETRY_RES := "res://addons/opensim_integration/models/Arm26/Geometry"
-
-var _mesh_cache: Dictionary = {}
 
 
 ## Build one Node3D per body under `container`. Returns {body_name: Node3D}.
@@ -96,13 +93,9 @@ func _attach_geometry(body: GodotOpenSimBody, state: GodotSimTKState,
 
 
 func _load_mesh(path: String, instance_name: String) -> MeshInstance3D:
-	var mesh: Mesh = _mesh_cache.get(path)
+	var mesh := MeshLoader.load_cached(path)
 	if mesh == null:
-		var loader := MeshLoader.new()
-		mesh = loader.load(path)
-		if mesh == null:
-			return null
-		_mesh_cache[path] = mesh
+		return null
 
 	var instance := MeshInstance3D.new()
 	instance.name = instance_name
@@ -129,30 +122,10 @@ func _make_placeholder(instance_name: String) -> MeshInstance3D:
 	return instance
 
 
-## Try the model's own geometry folder first, then any user-added search paths
-## in order (ModelManager.get_geometry_search_paths), so a shared Geometry
-## library can stand in for meshes a model names but does not ship.
 func _resolve_mesh_path(mesh_file: String, geometry_path: String) -> String:
-	if FileAccess.file_exists(mesh_file):
-		return mesh_file
-
-	var roots := PackedStringArray()
-	if not geometry_path.is_empty():
-		roots.append(geometry_path)
-	for extra in ModelManager.get_geometry_search_paths():
-		if not extra in roots:
-			roots.append(extra)
-	var bundled_dir := ProjectSettings.globalize_path(BUNDLED_GEOMETRY_RES)
-	if not bundled_dir.is_empty() and not bundled_dir in roots:
-		roots.append(bundled_dir)
-
-	var candidates: Array[String] = []
-	for root in roots:
-		candidates.append(root.path_join(mesh_file))
-		candidates.append(root.path_join(mesh_file.get_file()))
-	candidates.append(mesh_file.get_file())
-
-	for path in candidates:
-		if FileAccess.file_exists(path):
-			return path
-	return ""
+	return MeshLoader.resolve_mesh_path(
+		mesh_file,
+		geometry_path,
+		ModelManager.get_geometry_search_paths(),
+		ModelManager.get_model_path().get_base_dir()
+	)

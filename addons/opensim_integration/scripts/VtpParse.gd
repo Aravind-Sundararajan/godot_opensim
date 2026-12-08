@@ -239,7 +239,7 @@ static func _parse_vtp(xml_content: String) -> Mesh:
 				var valid_triangle = true
 				for j in range(offset_start, offset_end):
 					var idx = indices[j]
-					if idx >= points.size():
+					if idx < 0 or idx >= points.size():
 						bad_index_count += 1
 						valid_triangle = false
 						break
@@ -268,7 +268,7 @@ static func _parse_vtp(xml_content: String) -> Mesh:
 					var idx1 = indices[offset_start + j + 1]
 					var idx2 = indices[offset_start + j]
 
-					if idx0 >= points.size() or idx1 >= points.size() or idx2 >= points.size():
+					if idx0 < 0 or idx0 >= points.size() or idx1 < 0 or idx1 >= points.size() or idx2 < 0 or idx2 >= points.size():
 						bad_index_count += 1
 						continue
 

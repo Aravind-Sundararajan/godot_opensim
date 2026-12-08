@@ -46,20 +46,21 @@ static func _parse_ascii_stl(data: String) -> Mesh:
 		if parts.size() > 0:
 			match parts[0]:
 				"facet":
-					if parts[1] == "normal":
+					if parts.size() >= 5 and parts[1] == "normal":
 						normal = Vector3(
 							float(parts[2]),
 							float(parts[3]),
 							float(parts[4])
 						)
 				"vertex":
-					var vertex = Vector3(
-						float(parts[1]),
-						float(parts[2]),
-						float(parts[3])
-					)
-					vertices.append(vertex)
-					normals.append(normal)
+					if parts.size() >= 4:
+						var vertex = Vector3(
+							float(parts[1]),
+							float(parts[2]),
+							float(parts[3])
+						)
+						vertices.append(vertex)
+						normals.append(normal)
 		i += 1
 	
 	if vertices.size() > 0:
@@ -90,11 +91,16 @@ static func _parse_ascii_stl(data: String) -> Mesh:
 static func _parse_binary_stl(file: FileAccess) -> Mesh:
 	var mesh: ArrayMesh = ArrayMesh.new()
 	
+	var file_len := file.get_length()
+	if file_len < 84:
+		return mesh
+
 	# Skip the 80-byte header
 	file.seek(80)
 	
-	# Read number of triangles (4-byte unsigned int)
-	var triangle_count = file.get_32()
+	# Read number of triangles (4-byte unsigned int), clamped to actual file bytes
+	var max_triangles := int((file_len - 84) / 50)
+	var triangle_count := mini(file.get_32(), max_triangles)
 	if debug:
 		prints("Triangle count:", triangle_count)
 	
@@ -149,16 +155,20 @@ static func _parse_binary_stl(file: FileAccess) -> Mesh:
 static func _parse_binary_stl_buffer(data: PackedByteArray) -> Mesh:
 	var mesh: ArrayMesh = ArrayMesh.new()
 	
+	if data.size() < 84:
+		return mesh
+
 	# Create a custom byte reader for the buffer
 	var offset = 80  # Skip the 80-byte header
 	
-	# Read number of triangles (4-byte unsigned int)
-	var triangle_count = (
+	# Read number of triangles (4-byte unsigned int), clamped to actual buffer bytes
+	var raw_count := (
 		data[offset] | 
 		(data[offset + 1] << 8) | 
 		(data[offset + 2] << 16) | 
 		(data[offset + 3] << 24)
 	)
+	var triangle_count := mini(raw_count, int((data.size() - 84) / 50))
 	offset += 4
 	
 	if debug:

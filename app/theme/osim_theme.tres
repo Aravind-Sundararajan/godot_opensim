@@ -1,7 +1,7 @@
-[gd_resource type="Theme" format=3]
+[gd_resource type="Theme" format=3 uid="uid://dccrxl8qpg3oq"]
 
-[ext_resource type="Texture2D" path="res://app/theme/icons/checkbox-on.svg" id="1_lufc0"]
-[ext_resource type="Texture2D" path="res://app/theme/icons/checkbox-off.svg" id="2_s4r48"]
+[ext_resource type="Texture2D" uid="uid://djx2u3wyvwc8x" path="res://app/theme/icons/checkbox-on.svg" id="1_lufc0"]
+[ext_resource type="Texture2D" uid="uid://b6dysjvyfffgg" path="res://app/theme/icons/checkbox-off.svg" id="2_s4r48"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_6oujt"]
 content_margin_left = 10.0

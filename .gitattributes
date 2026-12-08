@@ -1,2 +1,39 @@
-# Normalize EOL for all files that Git considers text files.
-* text=auto eol=lf
+# Normalize line endings across Windows/macOS/Linux
+* text=auto
+*.gd          text eol=lf
+*.gdshader    text eol=lf
+*.tscn        text eol=lf
+*.tres        text eol=lf
+*.cfg         text eol=lf
+*.gdextension text eol=lf
+*.sto         text eol=lf
+*.mot         text eol=lf
+*.trc         text eol=lf
+*.osim        text eol=lf
+*.xml         text eol=lf
+*.png         binary
+*.svg         text eol=lf
+*.vtp         binary
+*.stl         binary
+*.obj         binary
+
+# Godot Asset Library / Asset Store git-archive exclusions:
+# Keep only addons/opensim_integration/, LICENSE, and THIRD_PARTY_NOTICES.txt
+/.gitignore                        export-ignore
+/.gitattributes                    export-ignore
+/project.godot                     export-ignore
+/export_presets.cfg                export-ignore
+/icon.svg                          export-ignore
+/icon.svg.import                   export-ignore
+/abi_smoke.gd                      export-ignore
+/abi_smoke.gd.uid                  export-ignore
+/debug_body_joint_positions.gd     export-ignore
+/debug_body_joint_positions.gd.uid export-ignore
+/app                               export-ignore
+/addons/opensim_integration/tests  export-ignore
+/addons/opensim_integration/models/Gait2354 export-ignore
+/addons/opensim_integration/models/Metabolics export-ignore
+/addons/opensim_integration/models/Arm26/ComputedMuscleControl export-ignore
+/addons/opensim_integration/models/Arm26/InverseKinematics export-ignore
+/addons/opensim_integration/models/Arm26/OutputReference export-ignore
+/addons/opensim_integration/models/Arm26/SOValidation export-ignore

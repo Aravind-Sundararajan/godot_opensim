@@ -1,21 +1,20 @@
-[gd_scene load_steps=11 format=3 uid="uid://dqx0f5o8y4m2a"]
+[gd_scene format=3 uid="uid://dqx0f5o8y4m2a"]
 
-[ext_resource type="Script" path="res://app/osim_app.gd" id="1_app"]
-[ext_resource type="Script" path="res://addons/opensim_integration/scripts/viewport_input_handler.gd" id="2_vih"]
+[ext_resource type="Script" uid="uid://dpuntdy1gwk7e" path="res://app/osim_app.gd" id="1_app"]
+[ext_resource type="Script" uid="uid://cug76hc7o2noy" path="res://addons/opensim_integration/scripts/viewport_input_handler.gd" id="2_vih"]
 [ext_resource type="PackedScene" uid="uid://b7pfp58jx3j0c" path="res://addons/opensim_integration/ui/model_viewer.tscn" id="3_mv"]
-[ext_resource type="Script" path="res://addons/opensim_integration/core/opensim_scene.gd" id="4_oss"]
-[ext_resource type="Script" path="res://addons/opensim_integration/ui/coordinate_panel.gd" id="5_cp"]
-[ext_resource type="Script" path="res://addons/opensim_integration/core/motion_player.gd" id="6_mp"]
-[ext_resource type="Script" path="res://app/outliner.gd" id="7_outl"]
-[ext_resource type="Script" path="res://app/inspector_panel.gd" id="8_insp"]
-[ext_resource type="Script" path="res://addons/opensim_integration/core/drag_pose_controller.gd" id="9_dpc"]
-
-[ext_resource type="Script" path="res://app/category_menu.gd" id="9_catmenu"]
+[ext_resource type="Script" uid="uid://ngkeqqkoniru" path="res://addons/opensim_integration/core/opensim_scene.gd" id="4_oss"]
+[ext_resource type="Script" uid="uid://dyss6m5ogoiqm" path="res://addons/opensim_integration/ui/coordinate_panel.gd" id="5_cp"]
+[ext_resource type="Script" uid="uid://cynph8e8lrl1f" path="res://addons/opensim_integration/core/motion_player.gd" id="6_mp"]
+[ext_resource type="Script" uid="uid://cahmrycp3iomj" path="res://app/outliner.gd" id="7_outl"]
+[ext_resource type="Script" uid="uid://cd7bsj84ltj02" path="res://app/inspector_panel.gd" id="8_insp"]
+[ext_resource type="Script" uid="uid://cqe8cm72y5tno" path="res://app/category_menu.gd" id="9_catmenu"]
+[ext_resource type="Script" uid="uid://bj1yut1ogqubl" path="res://addons/opensim_integration/core/drag_pose_controller.gd" id="9_dpc"]
 
 [sub_resource type="ViewportTexture" id="ViewportTexture_app"]
 viewport_path = NodePath("Main/Splits/CenterSplit/ViewportContainer/SubViewport")
 
-[node name="OsimApp" type="Control"]
+[node name="OsimApp" type="Control" unique_id=966943162]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -24,9 +23,10 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_app")
 
-[node name="ModelFileDialog" type="FileDialog" parent="."]
+[node name="ModelFileDialog" type="FileDialog" parent="." unique_id=1768976995]
 unique_name_in_owner = true
-title = "Open an OpenSim Model"
+oversampling_override = 1.0
+title = "Open a File"
 initial_position = 2
 size = Vector2i(800, 600)
 ok_button_text = "Open"
@@ -34,18 +34,18 @@ file_mode = 0
 access = 2
 filters = PackedStringArray("*.osim ; OpenSim Models")
 
-[node name="GeometryDirDialog" type="FileDialog" parent="."]
+[node name="GeometryDirDialog" type="FileDialog" parent="." unique_id=444088520]
 unique_name_in_owner = true
-title = "Select Geometry Folder"
+title = "Open a Directory"
 initial_position = 2
 size = Vector2i(800, 600)
 ok_button_text = "Select"
 file_mode = 2
 access = 2
 
-[node name="MotionFileDialog" type="FileDialog" parent="."]
+[node name="MotionFileDialog" type="FileDialog" parent="." unique_id=93366057]
 unique_name_in_owner = true
-title = "Open a Motion File"
+title = "Open a File"
 initial_position = 2
 size = Vector2i(800, 600)
 ok_button_text = "Open"
@@ -53,9 +53,9 @@ file_mode = 0
 access = 2
 filters = PackedStringArray("*.mot, *.sto ; Motion Files")
 
-[node name="GrfFileDialog" type="FileDialog" parent="."]
+[node name="GrfFileDialog" type="FileDialog" parent="." unique_id=218198877]
 unique_name_in_owner = true
-title = "Open Ground Reaction Forces"
+title = "Open a File"
 initial_position = 2
 size = Vector2i(800, 600)
 ok_button_text = "Open"
@@ -63,15 +63,15 @@ file_mode = 0
 access = 2
 filters = PackedStringArray("*.xml, *.mot, *.sto ; GRF / ExternalLoads Files")
 
-[node name="MotionPlayer" type="Node" parent="."]
+[node name="MotionPlayer" type="Node" parent="." unique_id=1938190702]
 unique_name_in_owner = true
 script = ExtResource("6_mp")
 
-[node name="DragPoseController" type="Node" parent="."]
+[node name="DragPoseController" type="Node" parent="." unique_id=1794813422]
 unique_name_in_owner = true
 script = ExtResource("9_dpc")
 
-[node name="Main" type="VBoxContainer" parent="."]
+[node name="Main" type="VBoxContainer" parent="." unique_id=1586664299]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -79,84 +79,84 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="ActionBar" type="HBoxContainer" parent="Main"]
+[node name="ActionBar" type="HBoxContainer" parent="Main" unique_id=1503756165]
 layout_mode = 2
 
-[node name="OpenButton" type="Button" parent="Main/ActionBar"]
+[node name="OpenButton" type="Button" parent="Main/ActionBar" unique_id=343524990]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Open Model..."
 
-[node name="OpenMotionButton" type="Button" parent="Main/ActionBar"]
+[node name="OpenMotionButton" type="Button" parent="Main/ActionBar" unique_id=913652899]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Open Motion..."
 
-[node name="OpenGrfButton" type="Button" parent="Main/ActionBar"]
+[node name="OpenGrfButton" type="Button" parent="Main/ActionBar" unique_id=1815145345]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Load measured ground reaction forces (.mot/.sto, or an ExternalLoads .xml). Opening a motion looks for one beside it automatically."
 text = "Open GRF..."
 
-[node name="RecentMenu" type="MenuButton" parent="Main/ActionBar"]
+[node name="RecentMenu" type="MenuButton" parent="Main/ActionBar" unique_id=1316347064]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Recent"
 
-[node name="UnloadMenu" type="MenuButton" parent="Main/ActionBar"]
+[node name="UnloadMenu" type="MenuButton" parent="Main/ActionBar" unique_id=381414553]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Unload the current model, motion, or ground reactions."
 text = "Unload"
 
-[node name="ModelPathEdit" type="LineEdit" parent="Main/ActionBar"]
+[node name="ModelPathEdit" type="LineEdit" parent="Main/ActionBar" unique_id=772272686]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 placeholder_text = "Path to OpenSim model (.osim)"
 editable = false
 
-[node name="GeometryBrowseButton" type="Button" parent="Main/ActionBar"]
+[node name="GeometryBrowseButton" type="Button" parent="Main/ActionBar" unique_id=1556871731]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Geometry..."
 
-[node name="GeometryPathEdit" type="LineEdit" parent="Main/ActionBar"]
+[node name="GeometryPathEdit" type="LineEdit" parent="Main/ActionBar" unique_id=1765085731]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 placeholder_text = "Geometry folder (blank = auto-detect)"
 
-[node name="VSeparator" type="VSeparator" parent="Main/ActionBar"]
+[node name="VSeparator" type="VSeparator" parent="Main/ActionBar" unique_id=424939302]
 layout_mode = 2
 
-[node name="ViewMenu" type="MenuButton" parent="Main/ActionBar"]
+[node name="ViewMenu" type="MenuButton" parent="Main/ActionBar" unique_id=2046350954]
 unique_name_in_owner = true
 layout_mode = 2
 text = "View"
 
-[node name="VSeparator2" type="VSeparator" parent="Main/ActionBar"]
+[node name="VSeparator2" type="VSeparator" parent="Main/ActionBar" unique_id=2110628446]
 layout_mode = 2
 
-[node name="TogglePose" type="CheckButton" parent="Main/ActionBar"]
+[node name="TogglePose" type="CheckButton" parent="Main/ActionBar" unique_id=219070749]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Drag-to-pose: left-drag a body to articulate the model with IK. Right-click a coordinate row to pin it."
 text = "Pose"
 
-[node name="PinRootButton" type="CheckButton" parent="Main/ActionBar"]
+[node name="PinRootButton" type="CheckButton" parent="Main/ActionBar" unique_id=852879395]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 tooltip_text = "Hold the floating base still during drag-to-pose, so dragging a limb articulates the skeleton instead of walking the whole model."
 text = "Pin Root"
 
-[node name="RegLabel" type="Label" parent="Main/ActionBar"]
+[node name="RegLabel" type="Label" parent="Main/ActionBar" unique_id=1313029150]
 layout_mode = 2
 tooltip_text = "IK regularization: 0 = exact tracking, higher = smoother but less accurate"
 text = "IK reg"
 
-[node name="RegWeightSlider" type="HSlider" parent="Main/ActionBar"]
+[node name="RegWeightSlider" type="HSlider" parent="Main/ActionBar" unique_id=1325039038]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(90, 0)
 layout_mode = 2
@@ -166,151 +166,156 @@ max_value = 0.1
 step = 0.005
 value = 0.01
 
-[node name="VSeparator3" type="VSeparator" parent="Main/ActionBar"]
+[node name="VSeparator3" type="VSeparator" parent="Main/ActionBar" unique_id=550994676]
 layout_mode = 2
 
-[node name="FrameButton" type="Button" parent="Main/ActionBar"]
+[node name="FrameButton" type="Button" parent="Main/ActionBar" unique_id=1129404802]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Frame the model: recenter and fit the camera to it. Useful after loading a motion that moves the model far from the origin."
 text = "Frame"
 
-[node name="FollowLabel" type="Label" parent="Main/ActionBar"]
+[node name="FollowLabel" type="Label" parent="Main/ActionBar" unique_id=532225488]
 layout_mode = 2
 tooltip_text = "Keep a body in frame during playback. Tracking is applied as an offset from where the body was when you switched it on, so engaging it never jumps the view."
 text = "Follow"
 
-[node name="FollowPicker" type="OptionButton" parent="Main/ActionBar"]
+[node name="FollowPicker" type="OptionButton" parent="Main/ActionBar" unique_id=1870609431]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(110, 0)
 layout_mode = 2
 
-[node name="DisplayBar" type="HBoxContainer" parent="Main"]
+[node name="DisplayBar" type="HBoxContainer" parent="Main" unique_id=606331824]
 layout_mode = 2
 
-[node name="DisplayLabel" type="Label" parent="Main/DisplayBar"]
+[node name="DisplayLabel" type="Label" parent="Main/DisplayBar" unique_id=1089584927]
 layout_mode = 2
 text = "Show:"
 
-[node name="ToggleBodies" type="MenuButton" parent="Main/DisplayBar"]
+[node name="ToggleBodies" type="MenuButton" parent="Main/DisplayBar" unique_id=1770914025]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Bodies"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleJoints" type="MenuButton" parent="Main/DisplayBar"]
+[node name="ToggleJoints" type="MenuButton" parent="Main/DisplayBar" unique_id=1118364694]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Joints"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleMarkers" type="MenuButton" parent="Main/DisplayBar"]
+[node name="ToggleMarkers" type="MenuButton" parent="Main/DisplayBar" unique_id=2132791346]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Markers"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleMuscles" type="MenuButton" parent="Main/DisplayBar"]
+[node name="ToggleMuscles" type="MenuButton" parent="Main/DisplayBar" unique_id=28137020]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Muscles"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleFrames" type="MenuButton" parent="Main/DisplayBar"]
+[node name="ToggleFrames" type="MenuButton" parent="Main/DisplayBar" unique_id=49973032]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show coordinate frames: joint parent (orange) / child (cyan) frames and body origins (white), as RGB axis triads."
 text = "Frames"
 script = ExtResource("9_catmenu")
 
-[node name="TogglePathPoints" type="MenuButton" parent="Main/DisplayBar"]
+[node name="TogglePathPoints" type="MenuButton" parent="Main/DisplayBar" unique_id=1312203655]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show muscle path points (via points and wrap points) as beads along each muscle path."
 text = "Path Pts"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleWrap" type="MenuButton" parent="Main/DisplayBar"]
+[node name="ToggleWrap" type="MenuButton" parent="Main/DisplayBar" unique_id=647087240]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show muscle wrapping surfaces (cylinders, spheres, ellipsoids) as translucent shapes."
 text = "Wrap"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleContacts" type="MenuButton" parent="Main/DisplayBar"]
+[node name="ToggleContacts" type="MenuButton" parent="Main/DisplayBar" unique_id=650867247]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show contact geometry: contact spheres and half-space planes used for contact forces."
 text = "Contacts"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleForces" type="MenuButton" parent="Main/DisplayBar"]
+[node name="ToggleForces" type="MenuButton" parent="Main/DisplayBar" unique_id=926159984]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show forces as arrows at their application point (requires a Dynamics realize per frame -- costs performance)."
 text = "Forces"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleMassCenters" type="MenuButton" parent="Main/DisplayBar"]
+[node name="ToggleMassCenters" type="MenuButton" parent="Main/DisplayBar" unique_id=514016593]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show each body's centre of mass as a small gold sphere."
 text = "Mass Ctrs"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleGroundReactions" type="MenuButton" parent="Main/DisplayBar"]
+[node name="ToggleGroundReactions" type="MenuButton" parent="Main/DisplayBar" unique_id=1889231463]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Show measured ground reaction forces from a loaded GRF file, as amber arrows at their centre of pressure. Load one with Open GRF."
 text = "Ground Rxn"
 script = ExtResource("9_catmenu")
 
-[node name="ToggleActivation" type="CheckButton" parent="Main/DisplayBar"]
+[node name="ToggleActivation" type="CheckButton" parent="Main/DisplayBar" unique_id=1776374749]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Colour muscles by activation (requires a Dynamics realize per frame -- costs performance)"
 text = "Activation"
 
-[node name="Splits" type="HSplitContainer" parent="Main"]
+[node name="Splits" type="HSplitContainer" parent="Main" unique_id=1933812971]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
+split_offsets = PackedInt32Array(200)
 split_offset = 200
 
-[node name="LeftDock" type="PanelContainer" parent="Main/Splits"]
+[node name="LeftDock" type="PanelContainer" parent="Main/Splits" unique_id=1093214292]
 custom_minimum_size = Vector2(160, 0)
 layout_mode = 2
 
-[node name="Outliner" type="Tree" parent="Main/Splits/LeftDock"]
+[node name="Outliner" type="Tree" parent="Main/Splits/LeftDock" unique_id=1737470415]
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("7_outl")
 
-[node name="CenterSplit" type="HSplitContainer" parent="Main/Splits"]
+[node name="CenterSplit" type="HSplitContainer" parent="Main/Splits" unique_id=649492850]
 unique_name_in_owner = true
 layout_mode = 2
+split_offsets = PackedInt32Array(-360)
 split_offset = -360
 
-[node name="ViewportContainer" type="TextureRect" parent="Main/Splits/CenterSplit"]
+[node name="ViewportContainer" type="TextureRect" parent="Main/Splits/CenterSplit" unique_id=954823791]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 0
 texture = SubResource("ViewportTexture_app")
 expand_mode = 1
-stretch_mode = 0
 script = ExtResource("2_vih")
 
-[node name="SubViewport" type="SubViewport" parent="Main/Splits/CenterSplit/ViewportContainer"]
+[node name="SubViewport" type="SubViewport" parent="Main/Splits/CenterSplit/ViewportContainer" unique_id=1313280161]
 unique_name_in_owner = true
 handle_input_locally = false
 size = Vector2i(1152, 648)
 render_target_update_mode = 4
 
-[node name="ModelViewer" parent="Main/Splits/CenterSplit/ViewportContainer/SubViewport" instance=ExtResource("3_mv")]
+[node name="ModelViewer" parent="Main/Splits/CenterSplit/ViewportContainer/SubViewport" unique_id=340945000 instance=ExtResource("3_mv")]
 unique_name_in_owner = true
 
-[node name="EmptyStateLabel" type="Label" parent="Main/Splits/CenterSplit/ViewportContainer"]
+[node name="OpenSimScene" type="Node3D" parent="Main/Splits/CenterSplit/ViewportContainer/SubViewport" unique_id=327044561]
+unique_name_in_owner = true
+script = ExtResource("4_oss")
+
+[node name="EmptyStateLabel" type="Label" parent="Main/Splits/CenterSplit/ViewportContainer" unique_id=806292746]
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 15
@@ -318,61 +323,57 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 2
 text = "Open a .osim model to begin
 (Open Model..., or drag and drop the file here)"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="OpenSimScene" type="Node3D" parent="Main/Splits/CenterSplit/ViewportContainer/SubViewport"]
-unique_name_in_owner = true
-script = ExtResource("4_oss")
-
-[node name="RightDock" type="PanelContainer" parent="Main/Splits/CenterSplit"]
+[node name="RightDock" type="PanelContainer" parent="Main/Splits/CenterSplit" unique_id=155013916]
 custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 
-[node name="RightSplit" type="VSplitContainer" parent="Main/Splits/CenterSplit/RightDock"]
+[node name="RightSplit" type="VSplitContainer" parent="Main/Splits/CenterSplit/RightDock" unique_id=939430672]
 unique_name_in_owner = true
 layout_mode = 2
+split_offsets = PackedInt32Array(380)
 split_offset = 380
 
-[node name="CoordinatePanel" type="Control" parent="Main/Splits/CenterSplit/RightDock/RightSplit"]
+[node name="CoordinatePanel" type="Control" parent="Main/Splits/CenterSplit/RightDock/RightSplit" unique_id=546354144]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 script = ExtResource("5_cp")
 
-[node name="Inspector" type="VBoxContainer" parent="Main/Splits/CenterSplit/RightDock/RightSplit"]
+[node name="Inspector" type="VBoxContainer" parent="Main/Splits/CenterSplit/RightDock/RightSplit" unique_id=563343490]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 140)
 layout_mode = 2
 script = ExtResource("8_insp")
 
-[node name="TransportBar" type="HBoxContainer" parent="Main"]
+[node name="TransportBar" type="HBoxContainer" parent="Main" unique_id=1815544417]
 layout_mode = 2
 
-[node name="PlayPauseButton" type="Button" parent="Main/TransportBar"]
+[node name="PlayPauseButton" type="Button" parent="Main/TransportBar" unique_id=917270745]
 unique_name_in_owner = true
 layout_mode = 2
 disabled = true
 text = "Play"
 
-[node name="StopButton" type="Button" parent="Main/TransportBar"]
+[node name="StopButton" type="Button" parent="Main/TransportBar" unique_id=67832825]
 unique_name_in_owner = true
 layout_mode = 2
 disabled = true
 text = "Stop"
 
-[node name="TimeSlider" type="HSlider" parent="Main/TransportBar"]
+[node name="TimeSlider" type="HSlider" parent="Main/TransportBar" unique_id=253901931]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
-editable = false
 step = 0.001
+editable = false
 
-[node name="SpeedSpinBox" type="SpinBox" parent="Main/TransportBar"]
+[node name="SpeedSpinBox" type="SpinBox" parent="Main/TransportBar" unique_id=1532501030]
 unique_name_in_owner = true
 layout_mode = 2
 min_value = 0.1
@@ -381,23 +382,23 @@ step = 0.1
 value = 1.0
 suffix = "x"
 
-[node name="LoopCheckBox" type="CheckBox" parent="Main/TransportBar"]
+[node name="LoopCheckBox" type="CheckBox" parent="Main/TransportBar" unique_id=355488935]
 unique_name_in_owner = true
 layout_mode = 2
 button_pressed = true
 text = "Loop"
 
-[node name="TimeLabel" type="Label" parent="Main/TransportBar"]
+[node name="TimeLabel" type="Label" parent="Main/TransportBar" unique_id=2134457543]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(150, 0)
 layout_mode = 2
-horizontal_alignment = 2
 text = "no motion"
+horizontal_alignment = 2
 
-[node name="StatusBar" type="HBoxContainer" parent="Main"]
+[node name="StatusBar" type="HBoxContainer" parent="Main" unique_id=211897923]
 layout_mode = 2
 
-[node name="StatusLabel" type="Label" parent="Main/StatusBar"]
+[node name="StatusLabel" type="Label" parent="Main/StatusBar" unique_id=1748787444]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3

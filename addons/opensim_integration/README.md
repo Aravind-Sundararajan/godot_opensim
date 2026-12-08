@@ -111,5 +111,6 @@ python scripts/stage_baseline.py
 
 ## Credits and licence
 
-This addon is MIT licensed. OpenSim is developed by the OpenSim Initiative at
-Stanford University and is separately licensed under Apache 2.0.
+Licensed under the **Apache License, Version 2.0** (see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)).
+
+OpenSim and Simbody are developed by Stanford University and the OpenSim Initiative and are licensed under Apache 2.0. Sample musculoskeletal models and bone meshes (`Arm26`, `Gait2354`) are licensed by their authors under **CC BY 3.0**. This addon is an independent community integration and is not affiliated with or endorsed by Stanford University or the OpenSim Project.

@@ -1,6 +1,8 @@
 # Godot 4+ specific ignores
 .godot/
+.vscode/
 /android/
+/*.zip
 
 # Compiled extension and the OpenSim runtime DLLs the build copies next to it.
 # The .gdextension manifest in the same folder IS tracked.

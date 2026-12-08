@@ -83,29 +83,6 @@ static func publish_bytes(label: String, bytes: PackedByteArray) -> bool:
 	return true
 
 
-## Captures what the app is currently showing and sends it out as a PNG.
-##
-## For the figure that has to prove this runs in a BROWSER, a screenshot taken
-## by the app itself beats one taken of the browser window: the resolution is
-## whatever the canvas actually is rather than whatever the capture tool
-## offered, the image contains no desktop around it, and it can be regenerated
-## by re-running the export instead of by a person with a screenshot key.
-##
-## Call it a few frames after whatever should be visible has been loaded --
-## a capture taken during the same frame as a model load gets the frame before
-## it appeared.
-static func capture_viewport(label: String, viewport: Viewport) -> bool:
-	if viewport == null:
-		return false
-	var tex := viewport.get_texture()
-	if tex == null:
-		return false
-	var image := tex.get_image()
-	if image == null:
-		return false
-	return publish_bytes(label, image.save_png_to_buffer())
-
-
 static func _publish_native(label: String, bytes: PackedByteArray) -> void:
 	DirAccess.make_dir_recursive_absolute(TRACE_DIR)
 	var out := FileAccess.open(TRACE_DIR.path_join(label), FileAccess.WRITE)
@@ -137,7 +114,7 @@ static func _publish_web(label: String, bytes: PackedByteArray) -> void:
 		# it, so a re-run overwrites rather than doubling the previous content.
 		var js := """
 		(function() {
-			var name = %s, chunk = '%s', append = %s;
+			var name = %s, chunk = %s, append = %s;
 			window.__osim_traces[name] += chunk;
 			try {
 				fetch('/__trace?name=' + encodeURIComponent(name) + '&append=' + append, {
@@ -147,7 +124,7 @@ static func _publish_web(label: String, bytes: PackedByteArray) -> void:
 				}).catch(function() {});
 			} catch (e) {}
 		})();
-		""" % [name_json, piece, "1" if index > 0 else "0"]
+		""" % [name_json, JSON.stringify(piece), "1" if index > 0 else "0"]
 		JavaScriptBridge.eval(js, true)
 		index += 1
 

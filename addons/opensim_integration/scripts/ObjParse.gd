@@ -19,13 +19,14 @@ const debug: bool = false
 # Create mesh from obj and mtl paths
 static func load_obj(obj_path: String, mtl_path: String = "") -> Mesh:
 	var obj_str: String = _read_file_str(obj_path)
+	if (obj_str.is_empty()): return null
 	if (mtl_path == ""):
-		var mtl_filename: String = _get_mtl_filename(obj_str)
-		mtl_path = "%s/%s" % [obj_path.get_base_dir(), mtl_filename]
+		var mtl_filename: String = _get_mtl_filename(obj_str).replace("\\", "/").get_file()
+		if (mtl_filename != ""):
+			mtl_path = "%s/%s" % [obj_path.get_base_dir(), mtl_filename]
 	var mats: Dictionary = {}
 	if (mtl_path != ""):
 		mats = _create_mtl(_read_file_str(mtl_path), _get_mtl_tex(mtl_path))
-	if (obj_str.is_empty()): return null
 	return _create_obj(obj_str, mats)
 
 # Create mesh from obj, materials. Materials should be { "matname": data }
@@ -52,7 +53,9 @@ static func _get_mtl_tex(mtl_path: String) -> Dictionary:
 	var file_paths: Array[String] = _get_mtl_tex_paths(mtl_path)
 	var textures: Dictionary = {}
 	for k in file_paths:
-		textures[k] = _get_image(mtl_path, k).save_png_to_buffer()
+		var img := _get_image(mtl_path, k)
+		if img != null and not img.is_empty():
+			textures[k] = img.save_png_to_buffer()
 	return textures
 
 # Get textures paths from mtl path
@@ -65,9 +68,10 @@ static func _get_mtl_tex_paths(mtl_path: String) -> Array[String]:
 	var lines: PackedStringArray = file.get_as_text().split("\n", false)
 	for line in lines:
 		var parts: PackedStringArray = line.split(" ", false, 1)
-		if (["map_Kd", "map_Ks", "map_Ka"].has(parts[0])):
-			if (!paths.has(parts[1])):
-				paths.push_back(parts[1])
+		if (parts.size() >= 2 and ["map_Kd", "map_Ks", "map_Ka"].has(parts[0])):
+			var safe_tex: String = parts[1].strip_edges().replace("\\", "/").get_file()
+			if (safe_tex != "" and !paths.has(safe_tex)):
+				paths.push_back(safe_tex)
 	return paths
 
 static func _get_mtl_filename(obj: String) -> String:
@@ -86,42 +90,48 @@ static func _create_mtl(obj: String, textures: Dictionary) -> Dictionary:
 	var lines: PackedStringArray = obj.split("\n", false)
 	for line in lines:
 		var parts: PackedStringArray = line.split(" ", false)
+		if parts.is_empty():
+			continue
 		match parts[0]:
 			"#":
 				# Comment
 				pass
 			"newmtl":
 				# Create a new material
-				if debug:
-					prints("Adding new material", parts[1])
-				currentMat = StandardMaterial3D.new()
-				mats[parts[1]] = currentMat
+				if parts.size() >= 2:
+					if debug:
+						prints("Adding new material", parts[1])
+					currentMat = StandardMaterial3D.new()
+					mats[parts[1]] = currentMat
 			"Ka":
 				# Ambient color
 				#currentMat.albedo_color = Color(float(parts[1]), float(parts[2]), float(parts[3]))
 				pass
 			"Kd":
 				# Diffuse color
-				currentMat.albedo_color = Color(parts[1].to_float(), parts[2].to_float(), parts[3].to_float())
-				if debug:
-					prints("Setting material color", str(currentMat.albedo_color))
-				pass
+				if currentMat != null and parts.size() >= 4:
+					currentMat.albedo_color = Color(parts[1].to_float(), parts[2].to_float(), parts[3].to_float())
+					if debug:
+						prints("Setting material color", str(currentMat))
 			_:
-				if parts[0] in ["map_Kd","map_Ks","map_Ka"]:
-					var path: String = line.split(" ", false,1)[1]
-					if textures.has(path):
-						currentMat.albedo_texture = _create_texture(textures[path])
+				if currentMat != null and parts[0] in ["map_Kd","map_Ks","map_Ka"]:
+					var kv: PackedStringArray = line.split(" ", false, 1)
+					if kv.size() >= 2:
+						var path: String = kv[1].strip_edges().replace("\\", "/").get_file()
+						if textures.has(path):
+							currentMat.albedo_texture = _create_texture(textures[path])
 	return mats
 
 static func _parse_mtl_file(path) -> Dictionary:
 	return _create_mtl(_read_file_str(path), _get_mtl_tex(path))
 
 static func _get_image(mtl_filepath: String, tex_filename: String) -> Image:
+	var safe_tex: String = tex_filename.strip_edges().replace("\\", "/").get_file()
+	if safe_tex.is_empty():
+		return null
 	if debug:
-		prints("Debug: Mapping texture file", tex_filename)
-	var tex_filepath: String = tex_filename
-	if tex_filename.is_relative_path():
-		tex_filepath = "%s/%s" % [mtl_filepath.get_base_dir(), tex_filename]
+		prints("Debug: Mapping texture file", safe_tex)
+	var tex_filepath: String = "%s/%s" % [mtl_filepath.get_base_dir(), safe_tex]
 	var file_type: String = tex_filepath.get_extension()
 	if debug:
 		prints("Debug: texture file path:", tex_filepath, "of type", file_type)
@@ -156,32 +166,38 @@ static func _create_obj(obj: String, mats: Dictionary) -> Mesh:
 	var lines: PackedStringArray = obj.split("\n", false)
 	for line in lines:
 		var parts: PackedStringArray = line.split(" ", false)
+		if parts.is_empty():
+			continue
 		match parts[0]:
 			"#":
 				# Comment
 				pass
 			"v":
 				# Vertice
-				var n_v: Vector3 = Vector3(parts[1].to_float(), parts[2].to_float(), parts[3].to_float())
-				vertices.append(n_v)
+				if parts.size() >= 4:
+					var n_v: Vector3 = Vector3(parts[1].to_float(), parts[2].to_float(), parts[3].to_float())
+					vertices.append(n_v)
 			"vn":
 				# Normal
-				var n_vn: Vector3 = Vector3(parts[1].to_float(), parts[2].to_float(), parts[3].to_float())
-				normals.append(n_vn)
+				if parts.size() >= 4:
+					var n_vn: Vector3 = Vector3(parts[1].to_float(), parts[2].to_float(), parts[3].to_float())
+					normals.append(n_vn)
 			"vt":
 				# UV
-				var n_uv: Vector2 = Vector2(parts[1].to_float(), 1 - parts[2].to_float())
-				uvs.append(n_uv)
+				if parts.size() >= 3:
+					var n_uv: Vector2 = Vector2(parts[1].to_float(), 1 - parts[2].to_float())
+					uvs.append(n_uv)
 			"usemtl":
 				# Material group
-				count_mtl += 1
-				mat_name = parts[1].strip_edges()
-				if (!faces.has(mat_name)):
-					var mats_keys: Array = mats.keys()
-					if (!mats.has(mat_name)):
-						if (mats_keys.size() > count_mtl):
-							mat_name = mats_keys[count_mtl]
-					faces[mat_name] = []
+				if parts.size() >= 2:
+					count_mtl += 1
+					mat_name = parts[1].strip_edges()
+					if (!faces.has(mat_name)):
+						var mats_keys: Array = mats.keys()
+						if (!mats.has(mat_name)):
+							if (mats_keys.size() > count_mtl):
+								mat_name = mats_keys[count_mtl]
+						faces[mat_name] = []
 			"f":
 				if (!faces.has(mat_name)):
 					var mats_keys: Array = mats.keys()
@@ -251,29 +267,42 @@ static func _create_obj(obj: String, mats: Dictionary) -> Mesh:
 		var missing_normals: bool = false
 		for face in faces[matgroup]:
 			if (face["v"].size() == 3):
+				var v0: int = face["v"][0]
+				var v1: int = face["v"][1]
+				var v2: int = face["v"][2]
+				if v0 < 0 or v0 >= vertices.size() or v1 < 0 or v1 >= vertices.size() or v2 < 0 or v2 >= vertices.size():
+					continue
 				# Vertices
 				var fan_v: PackedVector3Array = PackedVector3Array()
-				fan_v.append(vertices[face["v"][0]])
-				fan_v.append(vertices[face["v"][2]])
-				fan_v.append(vertices[face["v"][1]])
+				fan_v.append(vertices[v0])
+				fan_v.append(vertices[v2])
+				fan_v.append(vertices[v1])
 				
 				# Normals
 				var fan_vn: PackedVector3Array = PackedVector3Array()
-				if (face["vn"].size() > 0):
-					fan_vn.append(normals[face["vn"][0]])
-					fan_vn.append(normals[face["vn"][2]])
-					fan_vn.append(normals[face["vn"][1]])
+				if (face["vn"].size() >= 3):
+					var n0: int = face["vn"][0]
+					var n1: int = face["vn"][1]
+					var n2: int = face["vn"][2]
+					if n0 >= 0 and n0 < normals.size() and n1 >= 0 and n1 < normals.size() and n2 >= 0 and n2 < normals.size():
+						fan_vn.append(normals[n0])
+						fan_vn.append(normals[n2])
+						fan_vn.append(normals[n1])
+					else:
+						missing_normals = true
 				else:
 					missing_normals = true
 				
 				# Textures
 				var fan_vt: PackedVector2Array = PackedVector2Array()
-				if (face["vt"].size() > 0):
+				if (face["vt"].size() >= 3):
 					for k in [0,2,1]:
-						var f = face["vt"][k]
-						if (f > -1):
+						var f: int = face["vt"][k]
+						if (f >= 0 and f < uvs.size()):
 							var uv = uvs[f]
 							fan_vt.append(uv)
+					if fan_vt.size() != 3:
+						fan_vt.clear()
 				st.add_triangle_fan(fan_v, fan_vt, PackedColorArray(), PackedVector2Array(), fan_vn, [])
 		# Vertex-only .obj files (common in OpenSim geometry) carry no "vn"
 		# lines; without normals the mesh lights as if unshaded/black.

@@ -74,30 +74,19 @@ func _make_contact(entry: Dictionary) -> Node3D:
 	return root
 
 
-## Resolve a ContactMesh's file the same way body geometry is resolved: the
-## path as given, then relative to the model's Geometry folder. Reuses MeshLoader
-## so .vtp/.stl/.obj all work and the mesh cache is shared.
+## Resolve a ContactMesh's file using the shared MeshLoader path resolver and
+## mesh cache (checking geometry folder, model directory, user search paths, and
+## bundled geometry).
 func _load_contact_mesh(mesh_file: String) -> Mesh:
-	if mesh_file.is_empty():
+	var resolved := MeshLoader.resolve_mesh_path(
+		mesh_file,
+		ModelManager.get_geometry_path(),
+		ModelManager.get_geometry_search_paths(),
+		ModelManager.get_model_path().get_base_dir()
+	)
+	if resolved.is_empty():
 		return null
-
-	var candidates: Array[String] = [mesh_file]
-	var geometry_path := ModelManager.get_geometry_path()
-	if not geometry_path.is_empty():
-		candidates.append(geometry_path.path_join(mesh_file))
-		candidates.append(geometry_path.path_join(mesh_file.get_file()))
-	# OpenSim also resolves mesh files relative to the .osim itself, and contact
-	# meshes in particular are often dropped next to the model rather than in a
-	# Geometry/ folder.
-	var model_dir := ModelManager.get_model_path().get_base_dir()
-	if not model_dir.is_empty():
-		candidates.append(model_dir.path_join(mesh_file))
-		candidates.append(model_dir.path_join(mesh_file.get_file()))
-
-	for path in candidates:
-		if FileAccess.file_exists(path):
-			return MeshLoader.new().load(path)
-	return null
+	return MeshLoader.load_cached(resolved)
 
 
 func _material(color: Color) -> StandardMaterial3D:
